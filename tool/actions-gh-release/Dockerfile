@@ -1,4 +1,4 @@
-FROM golang:1.26.2-alpine3.22
+FROM golang:1.27.4-alpine3.23
 
 RUN apk update && apk add git
 
