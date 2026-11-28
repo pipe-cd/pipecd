@@ -83,6 +83,68 @@ cpu: 256
 	}
 }
 
+const testDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func TestParseContainerImage(t *testing.T) {
+	t.Parallel()
+
+	testcases := []struct {
+		name           string
+		image          string
+		expectedName   string
+		expectedTag    string
+		expectedDigest string
+	}{
+		{
+			name:         "tag",
+			image:        "gcr.io/pipecd/helloworld:v1.0.0",
+			expectedName: "helloworld",
+			expectedTag:  "v1.0.0",
+		},
+		{
+			name:         "no tag",
+			image:        "gcr.io/pipecd/helloworld",
+			expectedName: "helloworld",
+		},
+		{
+			name:         "registry port and tag",
+			image:        "localhost:5000/pipecd/helloworld:v1.0.0",
+			expectedName: "helloworld",
+			expectedTag:  "v1.0.0",
+		},
+		{
+			name:           "digest only",
+			image:          "123456789012.dkr.ecr.us-east-1.amazonaws.com/web@" + testDigest,
+			expectedName:   "web",
+			expectedDigest: testDigest,
+		},
+		{
+			name:           "tag and digest",
+			image:          "nginx:1.27@" + testDigest,
+			expectedName:   "nginx",
+			expectedTag:    "1.27",
+			expectedDigest: testDigest,
+		},
+		{
+			name:           "registry port, tag and digest",
+			image:          "localhost:5000/pipecd/helloworld:v1.0.0@" + testDigest,
+			expectedName:   "helloworld",
+			expectedTag:    "v1.0.0",
+			expectedDigest: testDigest,
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			name, tag, digest := parseContainerImage(tc.image)
+			assert.Equal(t, tc.expectedName, name)
+			assert.Equal(t, tc.expectedTag, tag)
+			assert.Equal(t, tc.expectedDigest, digest)
+		})
+	}
+}
+
 func TestFindArtifactVersions(t *testing.T) {
 	t.Parallel()
 
@@ -92,6 +154,42 @@ func TestFindArtifactVersions(t *testing.T) {
 		expected    []*model.ArtifactVersion
 		expectedErr bool
 	}{
+		{
+			name: "image pinned by digest",
+			input: []byte(`
+{
+	"family": "nginx-canary-fam-1",
+	"compatibilities": [
+		"FARGATE"
+	],
+	"networkMode": "awsvpc",
+	"memory": 512,
+	"cpu": 256,
+	"containerDefinitions" : [
+		{
+			"image": "123456789012.dkr.ecr.us-east-1.amazonaws.com/web@` + testDigest + `",
+			"name": "web",
+			"portMappings": [
+				{
+				"containerPort": 80,
+				"hostPort": 9085,
+				"protocol": "tcp"
+				}
+			]
+		}
+	]
+}
+`),
+			expected: []*model.ArtifactVersion{
+				{
+					Kind:    model.ArtifactVersion_CONTAINER_IMAGE,
+					Version: testDigest,
+					Name:    "web",
+					Url:     "123456789012.dkr.ecr.us-east-1.amazonaws.com/web@" + testDigest,
+				},
+			},
+			expectedErr: false,
+		},
 		{
 			name: "image with registry port",
 			input: []byte(`

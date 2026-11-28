@@ -42,18 +42,26 @@ func parseTaskDefinition(data []byte) (types.TaskDefinition, error) {
 }
 
 // FindImageTag parses image tag from given ECS task definition.
+// It returns the image digest instead when the image has one.
 func FindImageTag(taskDefinition types.TaskDefinition) (string, error) {
 	if len(taskDefinition.ContainerDefinitions) == 0 {
 		return "", fmt.Errorf("container definition could not be empty")
 	}
-	name, tag := parseContainerImage(*taskDefinition.ContainerDefinitions[0].Image)
+	name, tag, digest := parseContainerImage(*taskDefinition.ContainerDefinitions[0].Image)
 	if name == "" {
 		return "", fmt.Errorf("image name could not be empty")
 	}
-	return tag, nil
+	return imageVersion(tag, digest), nil
 }
 
-func parseContainerImage(image string) (name, tag string) {
+// parseContainerImage splits an image of the form [registry/]name[:tag][@digest]
+// into its name, tag and digest.
+func parseContainerImage(image string) (name, tag, digest string) {
+	if idx := strings.Index(image, "@"); idx != -1 {
+		digest = image[idx+1:]
+		image = image[:idx]
+	}
+
 	paths := strings.Split(image, "/")
 	lastSegment := paths[len(paths)-1]
 
@@ -67,6 +75,14 @@ func parseContainerImage(image string) (name, tag string) {
 	name = lastSegment[:idx]
 	tag = lastSegment[idx+1:]
 	return
+}
+
+// imageVersion prefers the digest over the tag because the digest decides which image is actually deployed.
+func imageVersion(tag, digest string) string {
+	if digest != "" {
+		return digest
+	}
+	return tag
 }
 
 // FindArtifactVersions parses artifact versions from ECS task definition.
@@ -83,14 +99,14 @@ func FindArtifactVersions(taskDefinition types.TaskDefinition) ([]*model.Artifac
 
 	versions := make([]*model.ArtifactVersion, 0, len(imageMap))
 	for i := range imageMap {
-		name, tag := parseContainerImage(i)
+		name, tag, digest := parseContainerImage(i)
 		if name == "" {
 			return nil, fmt.Errorf("image name could not be empty")
 		}
 
 		versions = append(versions, &model.ArtifactVersion{
 			Kind:    model.ArtifactVersion_CONTAINER_IMAGE,
-			Version: tag,
+			Version: imageVersion(tag, digest),
 			Name:    name,
 			Url:     i,
 		})
