@@ -93,7 +93,7 @@
     "react-draggable": "^4.7.2",
     "react-intersection-observer": "^11.0.1",
     "react-markdown": "^6.0.3",
-    "react-router-dom": "^6.30.6",
+    "react-router-dom": "^7.18.3",
     "yup": "^0.32.11"
   },
   "packageManager": "yarn@1.22.22+sha1.ac34549e6aa8e7ead463a7407e1c7390f61a6610"
