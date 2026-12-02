@@ -1,6 +1,6 @@
 import { ThemeProvider, StyledEngineProvider } from "@mui/material";
 import CssBaseline from "@mui/material/CssBaseline";
-import { render } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { theme } from "./theme";
 import { Routes } from "./routes";
 import { BrowserRouter } from "react-router-dom";
@@ -45,7 +45,12 @@ Happy PipeCD-ing 🙌
 
   // store.dispatch(fetchMe());
 
-  render(
+  const root = document.getElementById("root");
+  if (!root) {
+    throw new Error("Root element not found");
+  }
+
+  createRoot(root).render(
     <CookiesProvider>
       <StyledEngineProvider injectFirst>
         <ThemeProvider theme={theme}>
