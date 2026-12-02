@@ -68,8 +68,7 @@ Happy PipeCD-ing 🙌
           </BrowserRouter>
         </ThemeProvider>
       </StyledEngineProvider>
-    </CookiesProvider>,
-    document.getElementById("root")
+    </CookiesProvider>
   );
 }
 
