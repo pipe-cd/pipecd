@@ -3,10 +3,10 @@ title: "Documentation Style Guide"
 linkTitle: "Documentation Style Guide"
 weight: 5
 description: >
-  Conventions for writing and formatting PipeCD documentation.
+  Style conventions for writing and formatting PipeCD documentation.
 ---
 
-This guide keeps the PipeCD documentation consistent and easy to read. It is intentionally short. When something is not covered here, follow the [Google developer documentation style guide](https://developers.google.com/style) and match the surrounding pages.
+In an open source project like PipeCD, everyone contributes to the documentation. You can be a first-time contributor, an engineer trying to fix a bug, or perhaps one of the maintainers. This guide helps keep the PipeCD documentation consistent and easy to read and maintain. As a general rule, it is recommended to skim through this style guide and the accessibility guide before you make your first docs contribution. Large parts of this style guide have been inherited and inspired from the Kubernetes [Google developer documentation style guide](https://developers.google.com/style). If something you are looking for is not listed here, please refer to the Kubernetes style guide for more information on how we want our documentation to be.
 
 For how to build the docs and open a pull request, see [Contribute to PipeCD Documentation](../contributing-documentation/). For accessibility requirements, see the [Accessibility Guide](../accessibility-guide/).
 
@@ -17,6 +17,13 @@ For how to build the docs and open a pull request, see [Contribute to PipeCD Doc
 - Use **imperative** verbs for steps: "Run", "Open", "Add".
 - Be direct. Avoid filler such as "simply", "just", "easy", or "obviously".
 - Keep sentences short. Aim for one idea per sentence.
+
+## Inclusive language
+
+- Use gender-neutral language. Refer to a person whose gender you don't know as **they**, **them**, or **their**, or address the reader as **you**.
+- Don't use "he", "she", "he or she", "he/she", or "s/he" for a generic user, operator, or developer.
+- Prefer neutral terms such as "everyone" or "folks" over "guys", and "staff hours" or "effort" over "manpower" or "man-hours".
+- When you can, rephrase so that no pronoun is needed: "The operator restarts `piped`" or "Restart `piped`" instead of "He restarts `piped`".
 
 ## Terminology
 
