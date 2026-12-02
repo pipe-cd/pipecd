@@ -515,3 +515,14 @@ func TestDiff_Array(t *testing.T) {
 		})
 	}
 }
+
+func TestIgnoredValue_Array(t *testing.T) {
+	d := &differ{
+		ignoredPaths: map[string]struct{}{"arr.1": {}},
+	}
+	var filtered reflect.Value
+	require.NotPanics(t, func() {
+		filtered = d.ignoredValue(reflect.ValueOf([3]int{1, 2, 3}), "arr")
+	})
+	assert.Equal(t, [3]int{1, 0, 3}, filtered.Interface())
+}
