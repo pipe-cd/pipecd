@@ -1,6 +1,7 @@
 ---
 title: "Contribute to PipeCD Documentation"
 linkTitle: "Contribute to PipeCD Documentation"
+weight: 5
 description: >
   This page describes how to contribute to the PipeCD Documentation.
 ---

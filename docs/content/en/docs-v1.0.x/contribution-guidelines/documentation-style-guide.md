@@ -1,7 +1,7 @@
 ---
 title: "Documentation Style Guide"
 linkTitle: "Documentation Style Guide"
-weight: 5
+weight: 6
 description: >
   Style conventions for writing and formatting PipeCD documentation.
 ---

@@ -1,9 +1,9 @@
 ---
 title: "Accessibility Guide"
 linkTitle: "Accessibility Guide"
-weight: 6
+weight: 7
 description: >
-  How to make PipeCD documentation usable for everyone.
+  Making PipeCD documentation usable for everyone.
 ---
 
 PipeCD documentation should work for every reader, including people who use screen readers, keyboard navigation, zoom, or translation tools. This guide lists the minimum requirements for docs contributions. It is based on the [Web Content Accessibility Guidelines (WCAG) 2.2](https://www.w3.org/TR/WCAG22/), level AA.
