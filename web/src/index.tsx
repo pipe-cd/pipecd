@@ -49,12 +49,7 @@ Happy PipeCD-ing 🙌
     <CookiesProvider>
       <StyledEngineProvider injectFirst>
         <ThemeProvider theme={theme}>
-          <BrowserRouter
-            future={{
-              v7_startTransition: false,
-              v7_relativeSplatPath: false,
-            }}
-          >
+          <BrowserRouter>
             <ToastProvider>
               <QueryClientWrap>
                 <AuthProvider>
