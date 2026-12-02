@@ -1,0 +1,76 @@
+---
+title: "Documentation Style Guide"
+linkTitle: "Documentation Style Guide"
+weight: 5
+description: >
+  Conventions for writing and formatting PipeCD documentation.
+---
+
+This guide keeps the PipeCD documentation consistent and easy to read. It is intentionally short. When something is not covered here, follow the [Google developer documentation style guide](https://developers.google.com/style) and match the surrounding pages.
+
+For how to build the docs and open a pull request, see [Contribute to PipeCD Documentation](../contributing-documentation/). For accessibility requirements, see the [Accessibility Guide](../accessibility-guide/).
+
+## Voice and tone
+
+- Address the reader as **you**. Use **we** only for the PipeCD project or maintainers.
+- Use the **active voice** and the **present tense**: "`piped` sends the request", not "The request will be sent by `piped`".
+- Use **imperative** verbs for steps: "Run", "Open", "Add".
+- Be direct. Avoid filler such as "simply", "just", "easy", or "obviously".
+- Keep sentences short. Aim for one idea per sentence.
+
+## Terminology
+
+Use these terms consistently:
+
+| Use | Avoid |
+|-----|-------|
+| PipeCD | Pipecd, pipeCD, Pipe CD |
+| `piped` (in code font, lowercase) | Piped, PipeD (except at the start of a sentence or in a title) |
+| control plane | Control Plane, controlplane |
+| plugin | plug-in |
+| deploy target | deployTarget (except when referring to the config field) |
+| application configuration (`app.pipecd.yaml`) | app config file, pipecd file |
+
+<!-- TODO: extend this table as new terms come up in reviews. -->
+
+## Page structure
+
+- Every page needs front matter with `title`, `linkTitle`, `weight`, and a one-line `description`.
+- Start with a short paragraph that says what the page covers and who it is for.
+- Use **sentence case** for headings: "Configure a deploy target", not "Configure A Deploy Target".
+- Do not skip heading levels. The page title is the `h1`, so body headings start at `##`.
+- Prefer several short sections over one long one.
+- End task pages with a "What's next" or "See also" section when there is a natural next step.
+
+## Formatting
+
+- **Code font**: use backticks for commands, file names, paths, config fields, flags, and values, such as `make run/site`, `spec.plugins`, and `--insecure=true`.
+- **Bold**: use it for UI labels and for key terms the first time they appear. Do not use it for general emphasis.
+- **Code blocks**: always set a language (`yaml`, `go`, `bash`, `console`). Use `console` when showing a prompt with output.
+- **Placeholders**: write them in `UPPER_SNAKE_CASE` or `<angle-brackets>`, and explain what to replace them with.
+- **Lists**: use numbered lists for steps in order, and bullet lists for everything else.
+- **Notes and warnings**: use a blockquote with a bold label:
+
+  ```markdown
+  > **Note:**
+  > Additional context that is helpful but not required.
+  ```
+
+## Links
+
+- Use relative links between pages in the same section (`../contributing-documentation/`). Use version-rooted links (`/docs-v1.0.x/...`) for other sections.
+- Write descriptive link text. See [Accessibility Guide: Links](../accessibility-guide/#links).
+- Link to the `master` branch on GitHub only when you point to code that changes rarely. Otherwise link to a specific file or directory.
+
+## Code and configuration examples
+
+- Examples should be complete enough to copy and run, or clearly marked as partial.
+- Test commands and config snippets against the current release before you submit them.
+- Remove secrets, real hostnames, and personal data from examples.
+
+## Versioned docs
+
+- `docs-dev/` holds docs for unreleased features. `docs-v1.0.x/` and the `docs-v0.x.x/` folders hold docs for released versions.
+- If a fix applies to a released version, update that version's folder as well as `docs-dev/`.
+
+<!-- TODO: add guidance on screenshots, diagrams, and release notes once agreed by maintainers. -->

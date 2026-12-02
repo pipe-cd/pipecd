@@ -7,11 +7,23 @@ description: >
 ---
 
 > **Note:**
-> This section is still a work in progress. A full tutorial and an in-docs translation of the Zenn book are planned over time.
->
-> For a hands-on walkthrough, read [**Build and learn PipeCD plugins**](https://zenn.dev/warashi/books/try-and-learn-pipecd-plugin) (Zenn; Japanese title *作って学ぶ PipeCD プラグイン*). The same book is linked again in [Links](#links), together with other references. Use your browser's translate feature to read this in English. Verify commands and field names against this documentation and the [`pipecd`](https://github.com/pipe-cd/pipecd) repository.
+> For a hands-on walkthrough, follow the [**Creating a Plugin**](/docs-v1.0.x/plugins/creating-a-plugin/) tutorial. It is the English adaptation of warashi's Zenn book [*作って学ぶ PipeCD プラグイン*](https://zenn.dev/warashi/books/try-and-learn-pipecd-plugin) (in Japanese), with code updated for the current plugin SDK. It is the most complete guide to writing a plugin.
 
 Use this page together with [Contribute to PipeCD plugins](../), which covers layout, `make` targets, and how to open a pull request.
+
+## Creating a Plugin tutorial
+
+The tutorial builds a working plugin from an empty directory, one chapter at a time:
+
+1. [Introduction](/docs-v1.0.x/plugins/creating-a-plugin/chapter-01-introduction/)
+2. [Setup, plugin types, and project scaffold](/docs-v1.0.x/plugins/creating-a-plugin/chapter-02-setup-plugin-types-and-project-scaffold/)
+3. [Config types and an empty implementation](/docs-v1.0.x/plugins/creating-a-plugin/chapter-03-config-types-and-empty-implementation/)
+4. [Lifecycle methods: stages, versions, and strategy](/docs-v1.0.x/plugins/creating-a-plugin/chapter-04-lifecycle-methods/)
+5. [Building sync stages: pipeline sync and quick sync](/docs-v1.0.x/plugins/creating-a-plugin/chapter-05-building-sync-stages/)
+6. [Running stages: ExecuteStage and the DIFF stage](/docs-v1.0.x/plugins/creating-a-plugin/chapter-06-executestage-diff/)
+7. [Running stages: the SYNC and ROLLBACK stages](/docs-v1.0.x/plugins/creating-a-plugin/chapter-07-executestage-sync-rollback/)
+8. [Wiring main.go and running with Piped](/docs-v1.0.x/plugins/creating-a-plugin/chapter-08-wiring-main-and-running-with-piped/)
+9. [Next steps: testing and publishing](/docs-v1.0.x/plugins/creating-a-plugin/chapter-09-next-steps/)
 
 ## How the pieces fit together
 
@@ -47,7 +59,7 @@ Use `--insecure=true` only when it matches your control plane (for example plain
 
 The install guide linked above uses the same `run` subcommand. If another page or tutorial shows different syntax, run `./piped --help` on your binary to match your build.
 
-Older blog posts or books may target an older `piped`. Prefer this documentation and the default branch of [`pipecd`](https://github.com/pipe-cd/pipecd).
+Older blog posts or the original Zenn book may target an older `piped`. Prefer this documentation and the default branch of [`pipecd`](https://github.com/pipe-cd/pipecd).
 
 ## `piped` config and application config
 
@@ -80,7 +92,8 @@ After rebuilding a plugin, `piped` may still use files under **`~/.piped`** (inc
 
 | Resource | Notes |
 |----------|-------|
-| [**Build and learn PipeCD plugins** (Zenn)](https://zenn.dev/warashi/books/try-and-learn-pipecd-plugin) | Japanese tutorial book (*作って学ぶ PipeCD プラグイン*) |
+| [**Creating a Plugin**](/docs-v1.0.x/plugins/creating-a-plugin/) | Step-by-step tutorial in these docs (start here) |
+| [*作って学ぶ PipeCD プラグイン* (Zenn)](https://zenn.dev/warashi/books/try-and-learn-pipecd-plugin) | Original Japanese book the tutorial is adapted from |
 | [DeepWiki (pipecd)](https://deepwiki.com/pipe-cd/pipecd) | Unofficial wiki-style overview of the repository. |
 | [Plugin Architecture RFC](https://github.com/pipe-cd/pipecd/blob/master/docs/rfcs/0015-pipecd-plugin-arch-meta.md) | Design (RFC) |
 | [Plugin Architecture overview (blog)](https://pipecd.dev/blog/2024/11/28/overview-of-the-plan-for-pluginnable-pipecd/) | Architecture overview |
