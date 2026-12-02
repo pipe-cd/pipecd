@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin"
+	"github.com/pipe-cd/pipecd/pkg/app/server/service/pipedservice"
 	"github.com/pipe-cd/pipecd/pkg/git"
 	"github.com/pipe-cd/pipecd/pkg/model"
 	pluginapi "github.com/pipe-cd/pipecd/pkg/plugin/api/v1alpha1"
@@ -56,8 +57,52 @@ func (c *stageTimeoutGitClient) Clone(ctx context.Context, repoID, remote, branc
 	if err := os.WriteFile(path, []byte(stageTimeoutAppConfig), 0600); err != nil {
 		return nil, err
 	}
-	return &cancelRaceGitRepo{}, nil
+	return &stageTimeoutGitRepo{}, nil
 }
+
+type stageTimeoutGitRepo struct {
+	git.Repo
+}
+
+func (r *stageTimeoutGitRepo) Checkout(ctx context.Context, commitish string) error {
+	return nil
+}
+
+type stageTimeoutAPIClient struct {
+	apiClient
+}
+
+func (c *stageTimeoutAPIClient) ReportDeploymentStatusChanged(ctx context.Context, req *pipedservice.ReportDeploymentStatusChangedRequest, opts ...grpc.CallOption) (*pipedservice.ReportDeploymentStatusChangedResponse, error) {
+	return &pipedservice.ReportDeploymentStatusChangedResponse{}, nil
+}
+
+func (c *stageTimeoutAPIClient) ReportDeploymentCompleted(ctx context.Context, req *pipedservice.ReportDeploymentCompletedRequest, opts ...grpc.CallOption) (*pipedservice.ReportDeploymentCompletedResponse, error) {
+	return &pipedservice.ReportDeploymentCompletedResponse{}, nil
+}
+
+func (c *stageTimeoutAPIClient) ReportStageStatusChanged(ctx context.Context, req *pipedservice.ReportStageStatusChangedRequest, opts ...grpc.CallOption) (*pipedservice.ReportStageStatusChangedResponse, error) {
+	return &pipedservice.ReportStageStatusChangedResponse{}, nil
+}
+
+func (c *stageTimeoutAPIClient) ReportApplicationMostRecentDeployment(ctx context.Context, req *pipedservice.ReportApplicationMostRecentDeploymentRequest, opts ...grpc.CallOption) (*pipedservice.ReportApplicationMostRecentDeploymentResponse, error) {
+	return &pipedservice.ReportApplicationMostRecentDeploymentResponse{}, nil
+}
+
+type stageTimeoutNotifier struct{}
+
+func (n *stageTimeoutNotifier) Notify(event model.NotificationEvent) {}
+
+type stageTimeoutCommandReporter struct{}
+
+func (r *stageTimeoutCommandReporter) ReportStageCommandsHandled(ctx context.Context, deploymentID, stageID string) error {
+	return nil
+}
+
+type stageTimeoutMetadataStore struct{}
+
+func (s *stageTimeoutMetadataStore) SharedGet(key string) (string, bool) { return "", false }
+
+func (s *stageTimeoutMetadataStore) StageGet(stageID, key string) (string, bool) { return "", false }
 
 // slowStagePlugin takes longer than the timeout of the first pipeline stage
 // to execute a stage, and records whether the stage was stopped before finishing.
@@ -141,20 +186,23 @@ func TestSchedulerStageTimeout(t *testing.T) {
 			s := newScheduler(
 				d,
 				t.TempDir(),
-				&cancelRaceAPIClient{},
+				&stageTimeoutAPIClient{},
 				&stageTimeoutGitClient{},
 				pr,
-				&cancelRaceNotifier{},
+				&stageTimeoutNotifier{},
 				nil,
-				&cancelRaceCommandReporter{},
-				&cancelRaceMetadataStore{},
+				&stageTimeoutCommandReporter{},
+				&stageTimeoutMetadataStore{},
 				zaptest.NewLogger(t),
 				noop.NewTracerProvider(),
 			)
 
 			require.NoError(t, s.Run(context.Background()))
 			assert.Equal(t, tc.wantStopped, p.stopped.Load())
-			if !tc.wantStopped {
+			if tc.wantStopped {
+				// A timed out stage does not complete, so the deployment must not succeed.
+				assert.NotEqual(t, model.DeploymentStatus_DEPLOYMENT_SUCCESS, s.DoneDeploymentStatus())
+			} else {
 				assert.Equal(t, model.DeploymentStatus_DEPLOYMENT_SUCCESS, s.DoneDeploymentStatus())
 			}
 		})
