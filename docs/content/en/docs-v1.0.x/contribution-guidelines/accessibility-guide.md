@@ -3,12 +3,12 @@ title: "Accessibility Guide"
 linkTitle: "Accessibility Guide"
 weight: 7
 description: >
-  Making PipeCD documentation usable for everyone.
+  Making PipeCD documentation accessible for everyone.
 ---
 
-PipeCD documentation should work for every reader, including people who use screen readers, keyboard navigation, zoom, or translation tools. This guide lists the minimum requirements for docs contributions. It is based on the [Web Content Accessibility Guidelines (WCAG) 2.2](https://www.w3.org/TR/WCAG22/), level AA.
+PipeCD documentation should work for every reader, including people who use screen readers, keyboard navigation, zoom, or translation tools. This guide lists the minimum requirements and accessibility standards to adhere to when contributing to the PipeCD documentation. It is based on the [Web Content Accessibility Guidelines (WCAG) 2.2](https://www.w3.org/TR/WCAG22/), level AA.
 
-See also the [Documentation Style Guide](../documentation-style-guide/).
+We also have a Style Guide that lists the style conventions for writing and formatting our documentation. See the [Documentation Style Guide](../documentation-style-guide/) for more information.
 
 ## Headings
 
@@ -55,6 +55,13 @@ See also the [Documentation Style Guide](../documentation-style-guide/).
 - Avoid idioms and culture-specific references. Many readers use machine translation.
 - Do not rely on directional words alone, such as "the button on the right" or "see below". Name the element or link to the section.
 
+## Gender-neutral language
+
+- Do not use "he", "she", "he or she", or "he/she" for a generic user, operator, or developer. Use **they**, **them**, or **their**, or address the reader as **you**.
+- When you can, rephrase so that no pronoun is needed: "Restart `piped`" instead of "He restarts `piped`".
+
+For more guidance, see [Inclusive language](../documentation-style-guide/#inclusive-language) in the Documentation Style Guide.
+
 ## Checking your changes
 
 Before you open a pull request:
@@ -63,7 +70,10 @@ Before you open a pull request:
 - [ ] Every informative image has alt text.
 - [ ] Link text is descriptive.
 - [ ] Meaning does not depend on color alone.
+- [ ] No gendered pronouns are used for generic readers or users.
 - [ ] Code and commands are text, not images.
 - [ ] The page works when zoomed to 200% and with the keyboard only (`make run/site` to preview).
 
-<!-- TODO: add recommended tooling (for example axe DevTools or Lighthouse) and any CI checks once agreed by maintainers. -->
+See also [Contribute to PipeCD Documentation](../contributing-documentation/).
+
+<!-- Add more guidelines as the project progresses. We are setting up a CI soon that will catch basic style and a11y faults at the PR level.  -->

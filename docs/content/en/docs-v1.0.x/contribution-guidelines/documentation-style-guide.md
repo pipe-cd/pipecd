@@ -6,9 +6,11 @@ description: >
   Style conventions for writing and formatting PipeCD documentation.
 ---
 
-In an open source project like PipeCD, everyone contributes to the documentation. You can be a first-time contributor, an engineer trying to fix a bug, or perhaps one of the maintainers. This guide helps keep the PipeCD documentation consistent and easy to read and maintain. As a general rule, it is recommended to skim through this style guide and the accessibility guide before you make your first docs contribution. Large parts of this style guide have been inherited and inspired from the Kubernetes [Google developer documentation style guide](https://developers.google.com/style). If something you are looking for is not listed here, please refer to the Kubernetes style guide for more information on how we want our documentation to be.
+In an open source project like PipeCD, everyone contributes to the documentation. You can be a first-time contributor, an engineer trying to fix a bug, or perhaps one of the maintainers. This guide helps keep the PipeCD documentation consistent and easy to read and maintain. As a general rule, it is recommended to skim through this style guide and the accessibility guide before you make your first docs contribution. Large parts of this style guide have been inherited from the [Kubernetes documentation](https://kubernetes.io/docs/contribute/). If something you are looking for is not listed here, please refer to the [Kubernetes style guide](https://kubernetes.io/docs/contribute/style/style-guide/) for more information on how we want our documentation to be.
 
-For how to build the docs and open a pull request, see [Contribute to PipeCD Documentation](../contributing-documentation/). For accessibility requirements, see the [Accessibility Guide](../accessibility-guide/).
+For setting up the documentation website locally and opening a pull request, see [Contribute to PipeCD Documentation](../contributing-documentation/).
+
+An inclusive and accessible community is the backbone for any successful open source project, and we want that to show in our documentation too. Please see the [Accessibility Guide](../accessibility-guide/) for accessibility guidelines.
 
 ## Voice and tone
 
@@ -36,7 +38,8 @@ Use these terms consistently:
 | control plane | Control Plane, controlplane |
 | plugin | plug-in |
 | deploy target | deployTarget (except when referring to the config field) |
-| application configuration (`app.pipecd.yaml`) | app config file, pipecd file |
+| application configuration (`app.pipecd.yaml`) | app config file, config file |
+| piped configuration file (`piped.yaml`) | piped config, config file |
 
 <!-- TODO: extend this table as new terms come up in reviews. -->
 
@@ -80,4 +83,4 @@ Use these terms consistently:
 - `docs-dev/` holds docs for unreleased features. `docs-v1.0.x/` and the `docs-v0.x.x/` folders hold docs for released versions.
 - If a fix applies to a released version, update that version's folder as well as `docs-dev/`.
 
-<!-- TODO: add guidance on screenshots, diagrams, and release notes once agreed by maintainers. -->
+<!-- TODO: add guidance on screenshots, diagrams, and release notes as the project progresses. -->
