@@ -25,8 +25,12 @@ We also have a Style Guide that lists the style conventions for writing and form
 
 ## Links
 
+<!-- vale off -->
+
 - Write link text that makes sense on its own, such as "see the [`piped` configuration reference](/docs-v1.0.x/user-guide/managing-piped/configuration-reference/)". Avoid "click here", "this link", or bare URLs.
 - Tell readers when a link goes to a non-English resource or downloads a file.
+
+<!-- vale on -->
 
 ## Color and contrast
 
@@ -51,14 +55,22 @@ We also have a Style Guide that lists the style conventions for writing and form
 
 ## Language
 
+<!-- vale off -->
+
 - Use plain language and define acronyms the first time you use them.
 - Avoid idioms and culture-specific references. Many readers use machine translation.
 - Do not rely on directional words alone, such as "the button on the right" or "see below". Name the element or link to the section.
 
+<!-- vale on -->
+
 ## Gender-neutral language
+
+<!-- vale off -->
 
 - Do not use "he", "she", "he or she", or "he/she" for a generic user, operator, or developer. Use **they**, **them**, or **their**, or address the reader as **you**.
 - When you can, rephrase so that no pronoun is needed: "Restart `piped`" instead of "He restarts `piped`".
+
+<!-- vale on -->
 
 For more guidance, see [Inclusive language](../documentation-style-guide/#inclusive-language) in the Documentation Style Guide.
 

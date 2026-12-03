@@ -14,22 +14,32 @@ An inclusive and accessible community is the backbone for any successful open so
 
 ## Voice and tone
 
+<!-- vale off -->
+
 - Address the reader as **you**. Use **we** only for the PipeCD project or maintainers.
 - Use the **active voice** and the **present tense**: "`piped` sends the request", not "The request will be sent by `piped`".
 - Use **imperative** verbs for steps: "Run", "Open", "Add".
 - Be direct. Avoid filler such as "simply", "just", "easy", or "obviously".
 - Keep sentences short. Aim for one idea per sentence.
 
+<!-- vale on -->
+
 ## Inclusive language
+
+<!-- vale off -->
 
 - Use gender-neutral language. Refer to a person whose gender you don't know as **they**, **them**, or **their**, or address the reader as **you**.
 - Don't use "he", "she", "he or she", "he/she", or "s/he" for a generic user, operator, or developer.
 - Prefer neutral terms such as "everyone" or "folks" over "guys", and "staff hours" or "effort" over "manpower" or "man-hours".
 - When you can, rephrase so that no pronoun is needed: "The operator restarts `piped`" or "Restart `piped`" instead of "He restarts `piped`".
 
+<!-- vale on -->
+
 ## Terminology
 
 Use these terms consistently:
+
+<!-- vale off -->
 
 | Use | Avoid |
 |-----|-------|
@@ -40,6 +50,8 @@ Use these terms consistently:
 | deploy target | deployTarget (except when referring to the config field) |
 | application configuration (`app.pipecd.yaml`) | app config file, config file |
 | piped configuration file (`piped.yaml`) | piped config, config file |
+
+<!-- vale on -->
 
 <!-- TODO: extend this table as new terms come up in reviews. -->
 

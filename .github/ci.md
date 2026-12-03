@@ -33,7 +33,10 @@ Below is a brief description of each GitHub Actions workflow under
 ---
 
 ### `lint.yaml`
-**What it does:** Runs linters and static analysis to enforce code quality.  
+**What it does:** Runs linters and static analysis to enforce code quality.
+The `docs` job checks changed Markdown files under `docs/content/` for
+accessibility (markdownlint) and style (Vale). Run it locally with
+`make lint/docs`.  
 **When it runs:** On pull requests and pushes to the default branch.
 
 ---
