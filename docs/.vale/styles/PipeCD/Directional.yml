@@ -1,0 +1,9 @@
+extends: existence
+message: "Avoid directional language ('%s'). Name or link to the section instead. See the Accessibility Guide."
+level: warning
+ignorecase: true
+tokens:
+  - see (?:above|below)
+  - (?:shown|listed|described) (?:above|below)
+  - (?:on|to) the (?:left|right)
+  - click here
