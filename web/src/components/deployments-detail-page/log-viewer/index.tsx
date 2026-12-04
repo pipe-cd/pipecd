@@ -13,7 +13,7 @@ import {
 } from "@mui/material";
 import { Close, SkipNext } from "@mui/icons-material";
 import { FC, memo, useCallback, useMemo, useState } from "react";
-import Draggable from "react-draggable";
+import Draggable, { DraggableData } from "react-draggable";
 import { APP_HEADER_HEIGHT } from "~/components/header";
 import { PipelineStage, StageStatus } from "pipecd/web/model/deployment_pb";
 import { Log } from "./log";
@@ -56,7 +56,7 @@ export const LogViewer: FC<Props> = memo(function LogViewer({
   };
 
   const handleDrag = useCallback(
-    (_, data) => {
+    (_event: MouseEvent, data: DraggableData) => {
       if (data.y < 0) {
         setHandlePosY(0);
       } else if (data.y > maxHandlePosY) {

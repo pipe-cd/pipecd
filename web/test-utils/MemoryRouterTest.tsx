@@ -4,17 +4,7 @@ import React from "react";
 type Props = MemoryRouterProps;
 
 const MemoryRouterTest = (props: Props): React.ReactElement => {
-  return (
-    <MemoryRouter
-      {...props}
-      future={{
-        v7_startTransition: false,
-        v7_relativeSplatPath: false,
-      }}
-    >
-      {props.children}
-    </MemoryRouter>
-  );
+  return <MemoryRouter {...props}>{props.children}</MemoryRouter>;
 };
 
 export default MemoryRouterTest;
