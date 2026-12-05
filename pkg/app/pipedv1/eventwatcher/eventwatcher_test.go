@@ -16,6 +16,7 @@ package eventwatcher
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -360,6 +361,7 @@ func (f *fakeEventLister) ListNotHandled(name string, _ map[string]string, minCr
 type fakeAPIClient struct {
 	latestEvent    *model.Event
 	reportedEvents []*pipedservice.ReportEventStatusesRequest_Event
+	reportErr      error
 }
 
 func (f *fakeAPIClient) GetLatestEvent(_ context.Context, _ *pipedservice.GetLatestEventRequest, _ ...grpc.CallOption) (*pipedservice.GetLatestEventResponse, error) {
@@ -371,6 +373,9 @@ func (f *fakeAPIClient) GetLatestEvent(_ context.Context, _ *pipedservice.GetLat
 }
 
 func (f *fakeAPIClient) ReportEventStatuses(_ context.Context, req *pipedservice.ReportEventStatusesRequest, _ ...grpc.CallOption) (*pipedservice.ReportEventStatusesResponse, error) {
+	if f.reportErr != nil {
+		return nil, f.reportErr
+	}
 	f.reportedEvents = append(f.reportedEvents, req.Events...)
 	return &pipedservice.ReportEventStatusesResponse{}, nil
 }
@@ -389,6 +394,7 @@ func TestWatcherExecute(t *testing.T) {
 		files            map[string]string
 		eventCfgs        []eventWatcherConfig
 		eventsByName     map[string][]*model.Event
+		reportErr        error
 		setupMockRepo    func(tmpRepo *gittest.MockRepo)
 		wantErr          bool
 		wantMilestoneSet bool
@@ -591,6 +597,155 @@ func TestWatcherExecute(t *testing.T) {
 				"id-nochange": model.EventStatus_EVENT_SUCCESS,
 			},
 		},
+		{
+			name: "dependent no-change follows failing branch push while independent no-change succeeds",
+			files: map[string]string{
+				"app/a.yaml": "foo: \"1\"\n",
+				"app/c.yaml": "baz: \"1\"\n",
+			},
+			eventCfgs: []eventWatcherConfig{
+				{
+					GitPath: "app",
+					Configs: []config.EventWatcherConfig{
+						{
+							Matcher: config.EventWatcherMatcher{Name: "ev-update"},
+							Handler: config.EventWatcherHandler{
+								Type: config.EventWatcherHandlerTypeGitUpdate,
+								Config: config.EventWatcherHandlerConfig{
+									Replacements: []config.EventWatcherReplacement{
+										{File: "a.yaml", YAMLField: "$.foo"},
+									},
+								},
+							},
+						},
+						{
+							Matcher: config.EventWatcherMatcher{Name: "ev-dep-nochange"},
+							Handler: config.EventWatcherHandler{
+								Type: config.EventWatcherHandlerTypeGitUpdate,
+								Config: config.EventWatcherHandlerConfig{
+									Replacements: []config.EventWatcherReplacement{
+										{File: "a.yaml", YAMLField: "$.foo"},
+									},
+								},
+							},
+						},
+						{
+							Matcher: config.EventWatcherMatcher{Name: "ev-indep-nochange"},
+							Handler: config.EventWatcherHandler{
+								Type: config.EventWatcherHandlerTypeGitUpdate,
+								Config: config.EventWatcherHandlerConfig{
+									Replacements: []config.EventWatcherReplacement{
+										{File: "c.yaml", YAMLField: "$.baz"},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			eventsByName: map[string][]*model.Event{
+				"ev-update":         {{Id: "id-update", Name: "ev-update", Data: "2", CreatedAt: now - 2}},
+				"ev-dep-nochange":   {{Id: "id-dep", Name: "ev-dep-nochange", Data: "2", CreatedAt: now - 1}},
+				"ev-indep-nochange": {{Id: "id-indep", Name: "ev-indep-nochange", Data: "1", CreatedAt: now}},
+			},
+			setupMockRepo: func(tmpRepo *gittest.MockRepo) {
+				tmpRepo.EXPECT().GetClonedBranch().Return("main")
+				tmpRepo.EXPECT().CommitChanges(gomock.Any(), "main", gomock.Any(), false, gomock.Any(), gomock.Any()).Return(nil)
+				tmpRepo.EXPECT().Push(gomock.Any(), "main").Return(errors.New("push rejected")).AnyTimes()
+			},
+			wantErr:          true,
+			wantMilestoneSet: true,
+			wantMilestone:    now,
+			wantStatusesByID: map[string]model.EventStatus{
+				"id-update": model.EventStatus_EVENT_FAILURE,
+				"id-dep":    model.EventStatus_EVENT_FAILURE,
+				"id-indep":  model.EventStatus_EVENT_SUCCESS,
+			},
+			wantDescByID: map[string]string{
+				"id-indep": "Nothing to commit",
+			},
+		},
+		{
+			name: "dependent no-change is not reported when branch is not fresh",
+			files: map[string]string{
+				"app/a.yaml": "foo: \"1\"\n",
+			},
+			eventCfgs: []eventWatcherConfig{
+				{
+					GitPath: "app",
+					Configs: []config.EventWatcherConfig{
+						{
+							Matcher: config.EventWatcherMatcher{Name: "ev-update"},
+							Handler: config.EventWatcherHandler{
+								Type: config.EventWatcherHandlerTypeGitUpdate,
+								Config: config.EventWatcherHandlerConfig{
+									Replacements: []config.EventWatcherReplacement{
+										{File: "a.yaml", YAMLField: "$.foo"},
+									},
+								},
+							},
+						},
+						{
+							Matcher: config.EventWatcherMatcher{Name: "ev-dep-nochange"},
+							Handler: config.EventWatcherHandler{
+								Type: config.EventWatcherHandlerTypeGitUpdate,
+								Config: config.EventWatcherHandlerConfig{
+									Replacements: []config.EventWatcherReplacement{
+										{File: "a.yaml", YAMLField: "$.foo"},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			eventsByName: map[string][]*model.Event{
+				"ev-update":       {{Id: "id-update", Name: "ev-update", Data: "2", CreatedAt: now - 1}},
+				"ev-dep-nochange": {{Id: "id-dep", Name: "ev-dep-nochange", Data: "2", CreatedAt: now}},
+			},
+			setupMockRepo: func(tmpRepo *gittest.MockRepo) {
+				tmpRepo.EXPECT().GetClonedBranch().Return("main")
+				tmpRepo.EXPECT().CommitChanges(gomock.Any(), "main", gomock.Any(), false, gomock.Any(), gomock.Any()).Return(nil)
+				tmpRepo.EXPECT().Push(gomock.Any(), "main").Return(git.ErrBranchNotFresh).AnyTimes()
+			},
+			wantErr:          false,
+			wantMilestoneSet: false,
+			wantStatusesByID: map[string]model.EventStatus{},
+		},
+		{
+			name: "ReportEventStatuses error propagates before advancing milestone",
+			files: map[string]string{
+				"app/a.yaml": "foo: \"1\"\n",
+			},
+			eventCfgs: []eventWatcherConfig{
+				{
+					GitPath: "app",
+					Configs: []config.EventWatcherConfig{
+						{
+							Matcher: config.EventWatcherMatcher{Name: "ev-nochange"},
+							Handler: config.EventWatcherHandler{
+								Type: config.EventWatcherHandlerTypeGitUpdate,
+								Config: config.EventWatcherHandlerConfig{
+									Replacements: []config.EventWatcherReplacement{
+										{File: "a.yaml", YAMLField: "$.foo"},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			eventsByName: map[string][]*model.Event{
+				"ev-nochange": {{Id: "id-1", Name: "ev-nochange", Data: "1", CreatedAt: now}},
+			},
+			reportErr: errors.New("api unavailable"),
+			setupMockRepo: func(tmpRepo *gittest.MockRepo) {
+				tmpRepo.EXPECT().Push(gomock.Any(), gomock.Any()).Times(0)
+			},
+			wantErr:          true,
+			wantMilestoneSet: false,
+			wantStatusesByID: map[string]model.EventStatus{},
+		},
 	}
 
 	for _, tc := range testcases {
@@ -612,7 +767,7 @@ func TestWatcherExecute(t *testing.T) {
 			tmpRepo.EXPECT().Clean().Return(nil)
 			tc.setupMockRepo(tmpRepo)
 
-			apiCli := &fakeAPIClient{}
+			apiCli := &fakeAPIClient{reportErr: tc.reportErr}
 			w := &watcher{
 				eventLister: &fakeEventLister{eventsByName: tc.eventsByName},
 				apiClient:   apiCli,
@@ -653,6 +808,9 @@ func TestWatcherUpdateValues(t *testing.T) {
 		files            map[string]string
 		eventCfgs        []config.EventWatcherEvent
 		eventsByName     map[string][]*model.Event
+		reportErr        error
+		setupMockRepo    func(tmpRepo *gittest.MockRepo)
+		wantErr          bool
 		wantMilestoneSet bool
 		wantMilestone    int64
 		wantStatusesByID map[string]model.EventStatus
@@ -673,6 +831,10 @@ func TestWatcherUpdateValues(t *testing.T) {
 			},
 			eventsByName: map[string][]*model.Event{
 				"ev-nochange": {{Id: "id-1", Name: "ev-nochange", Data: "1", CreatedAt: now}},
+			},
+			setupMockRepo: func(tmpRepo *gittest.MockRepo) {
+				tmpRepo.EXPECT().CommitChanges(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+				tmpRepo.EXPECT().Push(gomock.Any(), gomock.Any()).Times(0)
 			},
 			wantMilestoneSet: true,
 			wantMilestone:    now,
@@ -697,10 +859,75 @@ func TestWatcherUpdateValues(t *testing.T) {
 			eventsByName: map[string][]*model.Event{
 				"ev-fail": {{Id: "id-fail", Name: "ev-fail", Data: "2", CreatedAt: now}},
 			},
+			setupMockRepo: func(tmpRepo *gittest.MockRepo) {
+				tmpRepo.EXPECT().CommitChanges(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+				tmpRepo.EXPECT().Push(gomock.Any(), gomock.Any()).Times(0)
+			},
 			wantMilestoneSet: false,
 			wantStatusesByID: map[string]model.EventStatus{
 				"id-fail": model.EventStatus_EVENT_FAILURE,
 			},
+		},
+		{
+			name: "dependent no-change follows push failure",
+			files: map[string]string{
+				"a.yaml": "foo: \"1\"\n",
+			},
+			eventCfgs: []config.EventWatcherEvent{
+				{
+					Name: "ev-update",
+					Replacements: []config.EventWatcherReplacement{
+						{File: "a.yaml", YAMLField: "$.foo"},
+					},
+				},
+				{
+					Name: "ev-dep-nochange",
+					Replacements: []config.EventWatcherReplacement{
+						{File: "a.yaml", YAMLField: "$.foo"},
+					},
+				},
+			},
+			eventsByName: map[string][]*model.Event{
+				"ev-update":       {{Id: "id-update", Name: "ev-update", Data: "2", CreatedAt: now - 1}},
+				"ev-dep-nochange": {{Id: "id-dep", Name: "ev-dep-nochange", Data: "2", CreatedAt: now}},
+			},
+			setupMockRepo: func(tmpRepo *gittest.MockRepo) {
+				tmpRepo.EXPECT().GetClonedBranch().Return("main").AnyTimes()
+				tmpRepo.EXPECT().CommitChanges(gomock.Any(), "main", gomock.Any(), false, gomock.Any(), gomock.Any()).Return(nil)
+				tmpRepo.EXPECT().Push(gomock.Any(), "main").Return(errors.New("push rejected")).AnyTimes()
+			},
+			wantErr:          true,
+			wantMilestoneSet: true,
+			wantMilestone:    now,
+			wantStatusesByID: map[string]model.EventStatus{
+				"id-update": model.EventStatus_EVENT_FAILURE,
+				"id-dep":    model.EventStatus_EVENT_FAILURE,
+			},
+		},
+		{
+			name: "ReportEventStatuses error propagates before advancing milestone",
+			files: map[string]string{
+				"a.yaml": "foo: \"1\"\n",
+			},
+			eventCfgs: []config.EventWatcherEvent{
+				{
+					Name: "ev-nochange",
+					Replacements: []config.EventWatcherReplacement{
+						{File: "a.yaml", YAMLField: "$.foo"},
+					},
+				},
+			},
+			eventsByName: map[string][]*model.Event{
+				"ev-nochange": {{Id: "id-1", Name: "ev-nochange", Data: "1", CreatedAt: now}},
+			},
+			reportErr: errors.New("api unavailable"),
+			setupMockRepo: func(tmpRepo *gittest.MockRepo) {
+				tmpRepo.EXPECT().CommitChanges(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+				tmpRepo.EXPECT().Push(gomock.Any(), gomock.Any()).Times(0)
+			},
+			wantErr:          true,
+			wantMilestoneSet: false,
+			wantStatusesByID: map[string]model.EventStatus{},
 		},
 	}
 
@@ -720,10 +947,9 @@ func TestWatcherUpdateValues(t *testing.T) {
 			srcRepo.EXPECT().CopyToModify(gomock.Any()).Return(tmpRepo, nil)
 			tmpRepo.EXPECT().GetPath().Return(repoDir).AnyTimes()
 			tmpRepo.EXPECT().Clean().Return(nil)
-			tmpRepo.EXPECT().CommitChanges(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-			tmpRepo.EXPECT().Push(gomock.Any(), gomock.Any()).Times(0)
+			tc.setupMockRepo(tmpRepo)
 
-			apiCli := &fakeAPIClient{}
+			apiCli := &fakeAPIClient{reportErr: tc.reportErr}
 			w := &watcher{
 				eventLister: &fakeEventLister{eventsByName: tc.eventsByName},
 				apiClient:   apiCli,
@@ -732,7 +958,7 @@ func TestWatcherUpdateValues(t *testing.T) {
 			}
 
 			err := w.updateValues(context.Background(), srcRepo, "repo-1", tc.eventCfgs, "")
-			require.NoError(t, err)
+			assert.Equal(t, tc.wantErr, err != nil)
 
 			gotStatuses := make(map[string]model.EventStatus, len(apiCli.reportedEvents))
 			gotDescs := make(map[string]string, len(apiCli.reportedEvents))
