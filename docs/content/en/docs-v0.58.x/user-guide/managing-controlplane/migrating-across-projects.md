@@ -46,13 +46,11 @@ NOTE:
 
 ## Migration Workflow Overview
 
-<!-- TODO: Add architecture diagram showing source/target control plane relationship and data flow -->
+The migration process consists of three main phases, each illustrated with its own architecture diagram:
 
-The migration process consists of three main phases:
-
-1. **Backup**: Export data from source control plane/project to a local JSON file
-2. **Restore Pipeds**: Register pipeds on target control plane/project with new IDs and keys
-3. **Restore Applications**: Create applications on target control plane/project after pipeds connect
+1. **Preparation & Backup**: Stop source pipeds, save configurations, and export data from the source control plane
+2. **Target Setup & Credential Regeneration**: Restore pipeds on the target control plane with new IDs and API keys
+3. **Reconnection & Validation**: Restart pipeds with updated configs, sync repositories, restore applications, and verify
 
 **Expected Timeline**:
 - Backup: Minutes (depending on number of applications)
@@ -68,9 +66,9 @@ NOTE:
 
 ### Phase 1: Preparation
 
-#### 1.1 Create API keys with appropriate permissions
+![Phase 1 – Preparation workflow](/images/pipecd-migration-preparation.png)
 
-<!-- TODO: Add screenshot showing where to create API keys in the web UI -->
+#### 1.1 Create API keys with appropriate permissions
 
 API Keys role:
 - For source control plane: Create API key with at least `READ ONLY` permission
@@ -87,6 +85,8 @@ Create API keys in both control planes via the web UI:
 Before migration, stop your piped (from the source control plane/project) and save copies of your current piped configuration files. You'll need to update these with new IDs and keys after the piped restore phase.
 
 ### Phase 2: Backup Source Data
+
+![Phase 2 – Backup source data workflow](/images/pipecd-migration-backup-source-data.png)
 
 #### 2.1 Run backup command
 
@@ -129,6 +129,8 @@ Expected output:
 ```
 
 ### Phase 3: Restore Pipeds
+
+![Phase 3 – Restore Pipeds workflow](/images/pipecd-migration-restore-pipeds.png)
 
 #### 3.1 Register pipeds on target control plane
 
@@ -203,6 +205,8 @@ After updating configurations, restart each piped agent and check it availabilit
 
 ### Phase 4: Restore Applications
 
+![Phase 4 – Restore applications workflow](/images/pipecd-migration-restore-applications.png)
+
 #### 4.1 Wait for repository synchronization
 
 After pipeds connect, they automatically synchronize their configured Git repositories. This process registers repositories with the control plane, which is required before applications can be created.
@@ -251,8 +255,6 @@ Failed applications are skipped and logged. You can manually create them later v
 
 #### 4.4 Verify application creation
 
-<!-- TODO: Add screenshot showing application list in web UI -->
-
 Check that applications were created successfully:
 
 1. Open the target control plane web UI
@@ -300,6 +302,8 @@ Applications transition from "managed by source control plane" to "managed by ta
 
 ## Validation and Testing (optional)
 
+![Phase 5 – Validation and testing workflow](/images/pipecd-migration-validation-testing.png)
+
 After completing the migration, perform these validation steps:
 
 ### 5.1 Verify all pipeds are connected
@@ -323,8 +327,6 @@ pipectl application list \
 Compare the count with your backup file's application count.
 
 ### 5.3 Check application sync status
-
-<!-- TODO: Add screenshot showing application sync status and QuickSync deployments -->
 
 Navigate to the Applications page in the web UI. Each application should show:
 - Sync status: Synced (green)
