@@ -57,6 +57,8 @@ const (
 	numToMakeOutdated = 10
 )
 
+var errNoChanges = errors.New("nothing to commit")
+
 type Watcher interface {
 	Run(context.Context) error
 }
@@ -339,6 +341,8 @@ func (w *watcher) execute(ctx context.Context, repo git.Repo, repoID string, eve
 		outDatedDuration    = time.Hour
 		gitUpdateEvent      = false
 		branchHandledEvents = make(map[string][]*pipedservice.ReportEventStatusesRequest_Event, len(eventCfgs))
+		gitNoChangeEvents   = make([]*pipedservice.ReportEventStatusesRequest_Event, 0)
+		failedEvents        = make([]*pipedservice.ReportEventStatusesRequest_Event, 0)
 	)
 	for _, e := range eventCfgs {
 		for _, cfg := range e.Configs {
@@ -391,22 +395,27 @@ func (w *watcher) execute(ctx context.Context, repo git.Repo, repoID string, eve
 			switch handler.Type {
 			case config.EventWatcherHandlerTypeGitUpdate:
 				branchName, err := w.commitFiles(ctx, latestEvent, matcher.Name, handler.Config.CommitMessage, e.GitPath, handler.Config.Replacements, tmpRepo, handler.Config.MakePullRequest)
-				if err != nil {
+				noChange := errors.Is(err, errNoChanges)
+				if err != nil && !noChange {
 					w.logger.Error("failed to commit outdated files", zap.Error(err))
-					handledEvent := &pipedservice.ReportEventStatusesRequest_Event{
+					failedEvents = append(failedEvents, &pipedservice.ReportEventStatusesRequest_Event{
 						Id:                latestEvent.Id,
 						Status:            model.EventStatus_EVENT_FAILURE,
 						StatusDescription: fmt.Sprintf("Failed to change files: %v", err),
-					}
-					branchHandledEvents[branchName] = append(branchHandledEvents[branchName], handledEvent)
+					})
 					continue
 				}
 				handledEvent := &pipedservice.ReportEventStatusesRequest_Event{
-					Id:                latestEvent.Id,
-					Status:            model.EventStatus_EVENT_SUCCESS,
-					StatusDescription: fmt.Sprintf("Successfully updated %d files in the %q repository", len(handler.Config.Replacements), repoID),
+					Id:     latestEvent.Id,
+					Status: model.EventStatus_EVENT_SUCCESS,
 				}
-				branchHandledEvents[branchName] = append(branchHandledEvents[branchName], handledEvent)
+				if noChange {
+					handledEvent.StatusDescription = "Nothing to commit"
+					gitNoChangeEvents = append(gitNoChangeEvents, handledEvent)
+				} else {
+					handledEvent.StatusDescription = fmt.Sprintf("Successfully updated %d files in the %q repository", len(handler.Config.Replacements), repoID)
+					branchHandledEvents[branchName] = append(branchHandledEvents[branchName], handledEvent)
+				}
 				if latestEvent.CreatedAt > maxTimestamp {
 					maxTimestamp = latestEvent.CreatedAt
 				}
@@ -427,11 +436,16 @@ func (w *watcher) execute(ctx context.Context, repo git.Repo, repoID string, eve
 		w.logger.Info(fmt.Sprintf("successfully made %d events OUTDATED", len(outDatedEvents)))
 	}
 
+	w.reportEventStatuses(ctx, failedEvents)
+
 	if !gitUpdateEvent {
 		return nil
 	}
 
+	w.reportEventStatuses(ctx, gitNoChangeEvents)
+
 	var responseError error
+	pushedAll := true
 	retry := backoff.NewRetry(retryPushNum, backoff.NewConstant(retryPushInterval))
 	for branch, events := range branchHandledEvents {
 		_, err = retry.Do(ctx, func() (any, error) {
@@ -440,32 +454,27 @@ func (w *watcher) execute(ctx context.Context, repo git.Repo, repoID string, eve
 		})
 
 		if err == nil {
-			if _, err := w.apiClient.ReportEventStatuses(ctx, &pipedservice.ReportEventStatusesRequest{Events: events}); err != nil {
-				w.logger.Error("failed to report event statuses", zap.Error(err))
-			}
-			w.executionMilestoneMap.Store(repoID, maxTimestamp)
+			w.reportEventStatuses(ctx, events)
 			continue
 		}
 
 		// If push fails because the local branch was not fresh, exit to retry again in the next interval.
 		if err == git.ErrBranchNotFresh {
 			w.logger.Warn("failed to push commits", zap.Error(err))
+			pushedAll = false
 			continue
 		}
 
 		// If push fails because of the other reason, re-set all statuses to FAILURE.
 		for i := range events {
-			if events[i].Status == model.EventStatus_EVENT_FAILURE {
-				continue
-			}
 			events[i].Status = model.EventStatus_EVENT_FAILURE
 			events[i].StatusDescription = fmt.Sprintf("Failed to push changed files: %v", err)
 		}
-		if _, err := w.apiClient.ReportEventStatuses(ctx, &pipedservice.ReportEventStatusesRequest{Events: events}); err != nil {
-			w.logger.Error("failed to report event statuses", zap.Error(err))
-		}
-		w.executionMilestoneMap.Store(repoID, maxTimestamp)
+		w.reportEventStatuses(ctx, events)
 		responseError = errors.Join(responseError, err)
+	}
+	if pushedAll && maxTimestamp > 0 {
+		w.executionMilestoneMap.Store(repoID, maxTimestamp)
 	}
 	if responseError != nil {
 		return responseError
@@ -494,10 +503,12 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 		firstRead = false
 	}
 	var (
-		handledEvents    = make([]*pipedservice.ReportEventStatusesRequest_Event, 0, len(eventCfgs))
-		outDatedEvents   = make([]*pipedservice.ReportEventStatusesRequest_Event, 0)
-		maxTimestamp     int64
-		outDatedDuration = time.Hour
+		handledEvents     = make([]*pipedservice.ReportEventStatusesRequest_Event, 0, len(eventCfgs))
+		gitNoChangeEvents = make([]*pipedservice.ReportEventStatusesRequest_Event, 0)
+		failedEvents      = make([]*pipedservice.ReportEventStatusesRequest_Event, 0)
+		outDatedEvents    = make([]*pipedservice.ReportEventStatusesRequest_Event, 0)
+		maxTimestamp      int64
+		outDatedDuration  = time.Hour
 	)
 	for _, e := range eventCfgs {
 		notHandledEvents := w.eventLister.ListNotHandled(e.Name, e.Labels, milestone+1, numToMakeOutdated)
@@ -543,20 +554,27 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 			continue
 		}
 		_, err := w.commitFiles(ctx, latestEvent, e.Name, commitMsg, "", e.Replacements, tmpRepo, false)
-		if err != nil {
+		noChange := errors.Is(err, errNoChanges)
+		if err != nil && !noChange {
 			w.logger.Error("failed to commit outdated files", zap.Error(err))
-			handledEvents = append(handledEvents, &pipedservice.ReportEventStatusesRequest_Event{
+			failedEvents = append(failedEvents, &pipedservice.ReportEventStatusesRequest_Event{
 				Id:                latestEvent.Id,
 				Status:            model.EventStatus_EVENT_FAILURE,
 				StatusDescription: fmt.Sprintf("Failed to change files: %v", err),
 			})
 			continue
 		}
-		handledEvents = append(handledEvents, &pipedservice.ReportEventStatusesRequest_Event{
-			Id:                latestEvent.Id,
-			Status:            model.EventStatus_EVENT_SUCCESS,
-			StatusDescription: fmt.Sprintf("Successfully updated %d files in the %q repository", len(e.Replacements), repoID),
-		})
+		handledEvent := &pipedservice.ReportEventStatusesRequest_Event{
+			Id:     latestEvent.Id,
+			Status: model.EventStatus_EVENT_SUCCESS,
+		}
+		if noChange {
+			handledEvent.StatusDescription = "Nothing to commit"
+			gitNoChangeEvents = append(gitNoChangeEvents, handledEvent)
+		} else {
+			handledEvent.StatusDescription = fmt.Sprintf("Successfully updated %d files in the %q repository", len(e.Replacements), repoID)
+			handledEvents = append(handledEvents, handledEvent)
+		}
 		if latestEvent.CreatedAt > maxTimestamp {
 			maxTimestamp = latestEvent.CreatedAt
 		}
@@ -567,7 +585,12 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 		}
 		w.logger.Info(fmt.Sprintf("successfully made %d events OUTDATED", len(outDatedEvents)))
 	}
+	w.reportEventStatuses(ctx, failedEvents)
+	w.reportEventStatuses(ctx, gitNoChangeEvents)
 	if len(handledEvents) == 0 {
+		if maxTimestamp > 0 {
+			w.milestoneMap.Store(repoID, maxTimestamp)
+		}
 		return nil
 	}
 
@@ -592,9 +615,6 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 
 	// If push fails because of the other reason, re-set all statuses to FAILURE.
 	for i := range handledEvents {
-		if handledEvents[i].Status == model.EventStatus_EVENT_FAILURE {
-			continue
-		}
 		handledEvents[i].Status = model.EventStatus_EVENT_FAILURE
 		handledEvents[i].StatusDescription = fmt.Sprintf("Failed to push changed files: %v", err)
 	}
@@ -605,7 +625,17 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 	return fmt.Errorf("failed to push commits: %w", err)
 }
 
+func (w *watcher) reportEventStatuses(ctx context.Context, events []*pipedservice.ReportEventStatusesRequest_Event) {
+	if len(events) == 0 {
+		return
+	}
+	if _, err := w.apiClient.ReportEventStatuses(ctx, &pipedservice.ReportEventStatusesRequest{Events: events}); err != nil {
+		w.logger.Error("failed to report event statuses", zap.Error(err))
+	}
+}
+
 // commitFiles commits changes if the data in Git is different from the latest event.
+// If there are no changes to commit, it returns errNoChanges.
 func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eventName, commitMsg, gitPath string, replacements []config.EventWatcherReplacement, repo git.Repo, newBranch bool) (string, error) {
 	// Determine files to be changed by comparing with the latest event.
 	changes := make(map[string][]byte, len(replacements))
@@ -644,7 +674,7 @@ func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eve
 		changes[filePath] = newContent
 	}
 	if len(changes) == 0 {
-		return "", nil
+		return "", errNoChanges
 	}
 
 	args := argsTemplate{
