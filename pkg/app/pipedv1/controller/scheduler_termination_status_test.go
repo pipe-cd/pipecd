@@ -101,6 +101,10 @@ func newTerminationStatusScheduler(t *testing.T, d *model.Deployment, api *termi
 	)
 }
 
+// TestSchedulerTerminatedMidStage_DoneDeploymentStatus verifies that Run leaves
+// DoneDeploymentStatus as RUNNING when a stage returns non-terminal status on
+// termination. Returning STAGE_RUNNING directly isolates Run's termination path
+// independently of executeStage's StopSignalTerminate handling (tracked in #7442).
 func TestSchedulerTerminatedMidStage_DoneDeploymentStatus(t *testing.T) {
 	t.Parallel()
 
