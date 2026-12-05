@@ -149,16 +149,15 @@ func (p *provider) prepare(ctx context.Context, lw io.Writer) (*DeploySource, er
 	cfgFileContent, err := os.ReadFile(cfgFileAbsPath)
 	if err != nil {
 		fmt.Fprintf(lw, "Unable to load the application configuration file at %s (%v)\n", cfgFileRelPath, err)
-		return nil, err
-	}
-	cfg, err := config.DecodeYAML[*config.GenericApplicationSpec](cfgFileContent)
-
-	if err != nil {
-		fmt.Fprintf(lw, "Unable to load the application configuration file at %s (%v)\n", cfgFileRelPath, err)
 
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("application config file %s was not found", cfgFileRelPath)
 		}
+		return nil, err
+	}
+	cfg, err := config.DecodeYAML[*config.GenericApplicationSpec](cfgFileContent)
+	if err != nil {
+		fmt.Fprintf(lw, "Unable to load the application configuration file at %s (%v)\n", cfgFileRelPath, err)
 		return nil, err
 	}
 
