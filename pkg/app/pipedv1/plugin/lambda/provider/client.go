@@ -27,6 +27,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"go.uber.org/zap"
 )
 
@@ -51,11 +52,25 @@ type client struct {
 }
 
 func newClient(region, profile, credentialsFile, roleARN, tokenPath string, logger *zap.Logger) (*client, error) {
-	if region == "" {
-		return nil, fmt.Errorf("region is required field")
-	}
 	if logger == nil {
 		logger = zap.NewNop()
+	}
+
+	cfg, err := buildAWSConfig(context.Background(), region, profile, credentialsFile, roleARN, tokenPath)
+	if err != nil {
+		return nil, err
+	}
+
+	return &client{
+		client:        lambda.NewFromConfig(cfg),
+		logger:        logger.Named("lambda"),
+		retryInterval: RetryIntervalDuration,
+	}, nil
+}
+
+func buildAWSConfig(ctx context.Context, region, profile, credentialsFile, roleARN, tokenPath string) (aws.Config, error) {
+	if region == "" {
+		return aws.Config{}, fmt.Errorf("region is required field")
 	}
 
 	optFns := []func(*config.LoadOptions) error{config.WithRegion(region)}
@@ -65,23 +80,22 @@ func newClient(region, profile, credentialsFile, roleARN, tokenPath string, logg
 	if profile != "" {
 		optFns = append(optFns, config.WithSharedConfigProfile(profile))
 	}
-	if tokenPath != "" && roleARN != "" {
-		optFns = append(optFns, config.WithWebIdentityRoleCredentialOptions(func(v *stscreds.WebIdentityRoleOptions) {
-			v.RoleARN = roleARN
-			v.TokenRetriever = stscreds.IdentityTokenFile(tokenPath)
-		}))
-	}
 
-	cfg, err := config.LoadDefaultConfig(context.Background(), optFns...)
+	cfg, err := config.LoadDefaultConfig(ctx, optFns...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load config to create lambda client: %w", err)
+		return aws.Config{}, fmt.Errorf("failed to load config to create lambda client: %w", err)
 	}
 
-	return &client{
-		client:        lambda.NewFromConfig(cfg),
-		logger:        logger.Named("lambda"),
-		retryInterval: RetryIntervalDuration,
-	}, nil
+	// Explicitly install a cached STS web-identity credentials provider when both roleARN and tokenFile
+	// are configured, instead of relying on AWS_WEB_IDENTITY_TOKEN_FILE / AWS_ROLE_ARN env vars.
+	if tokenPath != "" && roleARN != "" {
+		stsClient := sts.NewFromConfig(cfg)
+		cfg.Credentials = aws.NewCredentialsCache(
+			stscreds.NewWebIdentityRoleProvider(stsClient, roleARN, stscreds.IdentityTokenFile(tokenPath)),
+		)
+	}
+
+	return cfg, nil
 }
 
 func (c *client) IsFunctionExist(ctx context.Context, name string) (bool, error) {
@@ -227,6 +241,11 @@ func (c *client) UpdateFunctionFromSource(ctx context.Context, fm FunctionManife
 }
 
 func (c *client) updateFunctionConfiguration(ctx context.Context, fm FunctionManifest) error {
+	envVars := fm.Spec.Environments
+	if envVars == nil {
+		envVars = map[string]string{}
+	}
+
 	configInput := &lambda.UpdateFunctionConfigurationInput{
 		FunctionName: aws.String(fm.Spec.Name),
 		Role:         aws.String(fm.Spec.Role),
@@ -234,9 +253,17 @@ func (c *client) updateFunctionConfiguration(ctx context.Context, fm FunctionMan
 		Timeout:      aws.Int32(fm.Spec.Timeout),
 		Runtime:      types.Runtime(fm.Spec.Runtime),
 		Environment: &types.Environment{
-			Variables: fm.Spec.Environments,
+			Variables: envVars,
 		},
-		Layers: fm.Spec.Layers,
+	}
+	// Send an explicit empty slice for ZIP functions so removing all layers in the manifest
+	// clears existing layers instead of omitting the field.
+	if fm.Spec.ImageURI == "" {
+		if len(fm.Spec.Layers) == 0 {
+			configInput.Layers = []string{}
+		} else {
+			configInput.Layers = fm.Spec.Layers
+		}
 	}
 	if fm.Spec.Handler != "" {
 		configInput.Handler = aws.String(fm.Spec.Handler)
@@ -246,11 +273,20 @@ func (c *client) updateFunctionConfiguration(ctx context.Context, fm FunctionMan
 			Size: aws.Int32(fm.Spec.EphemeralStorage.Size),
 		}
 	}
+	// Send explicit empty lists when vpcConfig is omitted so AWS detaches any previous VPC.
+	sgIDs := []string{}
+	subnetIDs := []string{}
 	if fm.Spec.VPCConfig != nil {
-		configInput.VpcConfig = &types.VpcConfig{
-			SecurityGroupIds: fm.Spec.VPCConfig.SecurityGroupIDs,
-			SubnetIds:        fm.Spec.VPCConfig.SubnetIDs,
+		if len(fm.Spec.VPCConfig.SecurityGroupIDs) > 0 {
+			sgIDs = fm.Spec.VPCConfig.SecurityGroupIDs
 		}
+		if len(fm.Spec.VPCConfig.SubnetIDs) > 0 {
+			subnetIDs = fm.Spec.VPCConfig.SubnetIDs
+		}
+	}
+	configInput.VpcConfig = &types.VpcConfig{
+		SecurityGroupIds: sgIDs,
+		SubnetIds:        subnetIDs,
 	}
 
 	err := retryDo(ctx, RequestRetryTime, c.retryInterval, func() error {

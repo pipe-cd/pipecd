@@ -29,6 +29,17 @@ type ApplicationSpec struct {
 	QuickSyncOptions SyncStageOptions `json:"quickSync"`
 }
 
+// UnmarshalJSON unmarshals ApplicationSpec and applies defaults even when nested objects are omitted.
+func (s *ApplicationSpec) UnmarshalJSON(data []byte) error {
+	type alias ApplicationSpec
+	var a alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	*s = ApplicationSpec(a)
+	return defaults.Set(s)
+}
+
 // DeploymentInput defines the input for a Lambda deployment.
 type DeploymentInput struct {
 	// FunctionManifestFile is the name of the Lambda function manifest file in the application directory.

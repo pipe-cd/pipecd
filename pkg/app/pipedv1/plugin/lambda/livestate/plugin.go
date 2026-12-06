@@ -19,6 +19,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"sort"
 	"strconv"
 	"sync"
 
@@ -121,17 +123,38 @@ func (p *Plugin) GetLivestate(
 		}, nil
 	}
 
-	var trafficCfg provider.RoutingTrafficConfig
-	if tc, err := p.client.GetTrafficConfig(ctx, desiredFM); err == nil {
+	var (
+		trafficCfg  provider.RoutingTrafficConfig
+		aliasExists = true
+	)
+	tc, err := p.client.GetTrafficConfig(ctx, desiredFM)
+	if errors.Is(err, provider.ErrNotFound) {
+		aliasExists = false
+	} else if err != nil {
+		return nil, fmt.Errorf("failed to query Lambda alias %s for function %s: %w", provider.DefaultAliasName, desiredFM.Spec.Name, err)
+	} else {
 		trafficCfg = tc
 	}
 
 	deployTargetName := deployTargets[0].Name
+	resources := buildResourceStates(fnOut, trafficCfg, deployTargetName)
+	if !aliasExists {
+		return &sdk.GetLivestateResponse{
+			LiveState: sdk.ApplicationLiveState{
+				Resources: resources,
+			},
+			SyncState: sdk.ApplicationSyncState{
+				Status:      sdk.ApplicationSyncStateOutOfSync,
+				ShortReason: fmt.Sprintf("Lambda alias %s not found for function %s", provider.DefaultAliasName, desiredFM.Spec.Name),
+			},
+		}, nil
+	}
+
 	return &sdk.GetLivestateResponse{
 		LiveState: sdk.ApplicationLiveState{
-			Resources: buildResourceStates(fnOut, trafficCfg, deployTargetName),
+			Resources: resources,
 		},
-		SyncState: computeSyncState(fnOut, desiredFM, input.Request.DeploymentSource.CommitHash),
+		SyncState: computeSyncState(fnOut, desiredFM),
 	}, nil
 }
 
@@ -207,7 +230,7 @@ func functionHealthStatus(fc *types.FunctionConfiguration) (sdk.ResourceHealthSt
 	}
 }
 
-func computeSyncState(fnOut *lambda.GetFunctionOutput, desired provider.FunctionManifest, commitHash string) sdk.ApplicationSyncState {
+func computeSyncState(fnOut *lambda.GetFunctionOutput, desired provider.FunctionManifest) sdk.ApplicationSyncState {
 	if fnOut == nil || fnOut.Configuration == nil {
 		return sdk.ApplicationSyncState{
 			Status:      sdk.ApplicationSyncStateOutOfSync,
@@ -215,13 +238,15 @@ func computeSyncState(fnOut *lambda.GetFunctionOutput, desired provider.Function
 		}
 	}
 
-	if commitHash != "" {
-		liveCommit := fnOut.Tags[provider.LabelCommitHash]
-		if liveCommit != commitHash {
+	// Compare application-specific artifact fingerprint rather than repository HEAD commit hash,
+	// so commits touching unrelated apps in the same repo do not mark this app OutOfSync.
+	if liveArtifactHash, ok := fnOut.Tags[provider.LabelArtifactHash]; ok {
+		desiredArtifactHash := provider.ArtifactHash(desired)
+		if liveArtifactHash != desiredArtifactHash {
 			return sdk.ApplicationSyncState{
 				Status:      sdk.ApplicationSyncStateOutOfSync,
-				ShortReason: "Deployed commit does not match current commit",
-				Reason:      fmt.Sprintf("deployed: %s, expected: %s", liveCommit, commitHash),
+				ShortReason: "Deployed artifact does not match desired manifest",
+				Reason:      fmt.Sprintf("deployed artifact: %s, desired: %s", liveArtifactHash, desiredArtifactHash),
 			}
 		}
 	}
@@ -257,8 +282,88 @@ func detectConfigDrift(live, desired provider.FunctionManifestSpec) string {
 	if desired.Role != "" && live.Role != desired.Role {
 		return fmt.Sprintf("role differs: live=%s, desired=%s", live.Role, desired.Role)
 	}
+	if !equalArchitectures(live.Architectures, desired.Architectures) {
+		return "architectures differ"
+	}
+	if normalizedEphemeralSize(live.EphemeralStorage) != normalizedEphemeralSize(desired.EphemeralStorage) {
+		return fmt.Sprintf("ephemeralStorage differs: live=%d, desired=%d",
+			normalizedEphemeralSize(live.EphemeralStorage), normalizedEphemeralSize(desired.EphemeralStorage))
+	}
+	if !equalVPCConfig(live.VPCConfig, desired.VPCConfig) {
+		return "vpcConfig differs"
+	}
+	if desired.ImageURI == "" && !equalSortedStrings(live.Layers, desired.Layers) {
+		return "layers differ"
+	}
 	if !maps.Equal(live.Environments, desired.Environments) {
 		return "environment variables differ"
 	}
+	if !maps.Equal(filterUserTags(live.Tags), filterUserTags(desired.Tags)) {
+		return "tags differ"
+	}
 	return ""
+}
+
+func equalArchitectures(a, b []provider.Architecture) bool {
+	return slices.Equal(normalizeArchitectures(a), normalizeArchitectures(b))
+}
+
+func normalizeArchitectures(archs []provider.Architecture) []string {
+	if len(archs) == 0 {
+		return []string{"x86_64"}
+	}
+	out := make([]string, len(archs))
+	for i, arch := range archs {
+		out[i] = arch.Name
+	}
+	sort.Strings(out)
+	return out
+}
+
+func normalizedEphemeralSize(es *provider.EphemeralStorage) int32 {
+	if es == nil || es.Size == 0 {
+		return 512
+	}
+	return es.Size
+}
+
+func equalVPCConfig(a, b *provider.VPCConfig) bool {
+	var aSGs, aSubnets, bSGs, bSubnets []string
+	if a != nil {
+		aSGs = a.SecurityGroupIDs
+		aSubnets = a.SubnetIDs
+	}
+	if b != nil {
+		bSGs = b.SecurityGroupIDs
+		bSubnets = b.SubnetIDs
+	}
+	return equalSortedStrings(aSGs, bSGs) && equalSortedStrings(aSubnets, bSubnets)
+}
+
+func equalSortedStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	sa := slices.Clone(a)
+	sb := slices.Clone(b)
+	sort.Strings(sa)
+	sort.Strings(sb)
+	return slices.Equal(sa, sb)
+}
+
+func filterUserTags(tags map[string]string) map[string]string {
+	if len(tags) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(tags))
+	for k, v := range tags {
+		if provider.IsManagementTagKey(k) {
+			continue
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

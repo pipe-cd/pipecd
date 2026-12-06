@@ -70,10 +70,41 @@ func resolveSourcePath(repoRoot, subPath string) (string, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("source path %q escapes repository root", subPath)
 	}
+
+	evalRoot, err := filepath.EvalSymlinks(cleanRoot)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve repository root: %w", err)
+	}
+	evalSource, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve source path %q: %w", subPath, err)
+	}
+	evalRel, err := filepath.Rel(evalRoot, evalSource)
+	if err != nil || evalRel == ".." || strings.HasPrefix(evalRel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("source path %q escapes repository root via symlink", subPath)
+	}
+
 	return source, nil
 }
 
 func zipDirectory(source string, repoRoot bool) (io.Reader, error) {
+	srcInfo, err := os.Lstat(source)
+	if err != nil {
+		return nil, err
+	}
+	if srcInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("symlinks are not allowed in lambda source: %s", filepath.Base(source))
+	}
+
+	var dirRoot *os.Root
+	if srcInfo.IsDir() {
+		dirRoot, err = os.OpenRoot(source)
+		if err != nil {
+			return nil, fmt.Errorf("failed to open source directory: %w", err)
+		}
+		defer dirRoot.Close()
+	}
+
 	buf := &bytes.Buffer{}
 	w := zip.NewWriter(buf)
 
@@ -81,14 +112,25 @@ func zipDirectory(source string, repoRoot bool) (io.Reader, error) {
 	if repoRoot {
 		baseDir = source
 	}
-	err := filepath.Walk(source, func(fp string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
+	err = filepath.Walk(source, func(fp string, fi os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		// Exclude Git metadata (such as .git/ when source path is empty or ".").
+		if fi.Name() == ".git" {
+			if fi.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 
 		rel, err := filepath.Rel(baseDir, fp)
 		if err != nil {
 			return err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlinks are not allowed in lambda source: %s", filepath.ToSlash(rel))
 		}
 		if rel == "." {
 			return nil
@@ -112,9 +154,21 @@ func zipDirectory(source string, repoRoot bool) (io.Reader, error) {
 			return nil
 		}
 
-		f, err := os.Open(fp)
-		if err != nil {
-			return err
+		var f *os.File
+		if dirRoot != nil {
+			relWithinSource, err := filepath.Rel(source, fp)
+			if err != nil {
+				return err
+			}
+			f, err = dirRoot.Open(relWithinSource)
+			if err != nil {
+				return err
+			}
+		} else {
+			f, err = os.Open(fp)
+			if err != nil {
+				return err
+			}
 		}
 		defer f.Close()
 

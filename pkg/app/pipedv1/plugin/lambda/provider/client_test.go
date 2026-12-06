@@ -279,3 +279,61 @@ func TestClient_UpdateFunctionConfigurationRetriesAndUpdatesTags(t *testing.T) {
 	assert.Equal(t, []string{"changed"}, taggedUpdated)
 	assert.ElementsMatch(t, []string{"changed", "old"}, untaggedKeys)
 }
+
+func TestClient_UpdateFunctionConfigurationClearsLayersAndVPC(t *testing.T) {
+	t.Parallel()
+
+	var captured *lambda.UpdateFunctionConfigurationInput
+	api := &fakeLambdaAPI{
+		updateFunctionConfigurationFn: func(_ context.Context, params *lambda.UpdateFunctionConfigurationInput) (*lambda.UpdateFunctionConfigurationOutput, error) {
+			captured = params
+			return &lambda.UpdateFunctionConfigurationOutput{}, nil
+		},
+		getFunctionFn: func(_ context.Context, _ *lambda.GetFunctionInput) (*lambda.GetFunctionOutput, error) {
+			return &lambda.GetFunctionOutput{
+				Configuration: &types.FunctionConfiguration{
+					FunctionArn:      aws.String("arn:aws:lambda:us-east-1:123:function:zip-fn"),
+					LastUpdateStatus: types.LastUpdateStatusSuccessful,
+				},
+			}, nil
+		},
+	}
+
+	c := &client{
+		client:        api,
+		logger:        zap.NewNop(),
+		retryInterval: time.Millisecond,
+	}
+
+	fm := FunctionManifest{
+		Spec: FunctionManifestSpec{
+			Name:     "zip-fn",
+			Role:     "role",
+			S3Bucket: "bucket",
+			S3Key:    "fn.zip",
+			Handler:  "main",
+			Runtime:  "provided.al2023",
+			Memory:   128,
+			Timeout:  10,
+		},
+	}
+
+	require.NoError(t, c.updateFunctionConfiguration(context.Background(), fm))
+	require.NotNil(t, captured)
+	require.NotNil(t, captured.Layers)
+	assert.Empty(t, captured.Layers)
+	require.NotNil(t, captured.VpcConfig)
+	require.NotNil(t, captured.VpcConfig.SecurityGroupIds)
+	require.NotNil(t, captured.VpcConfig.SubnetIds)
+	assert.Empty(t, captured.VpcConfig.SecurityGroupIds)
+	assert.Empty(t, captured.VpcConfig.SubnetIds)
+}
+
+func TestBuildAWSConfig_WebIdentityProvider(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := buildAWSConfig(context.Background(), "us-east-1", "", "", "arn:aws:iam::123456789012:role/test", "/tmp/token")
+	require.NoError(t, err)
+	assert.NotNil(t, cfg.Credentials)
+	assert.IsType(t, &aws.CredentialsCache{}, cfg.Credentials)
+}

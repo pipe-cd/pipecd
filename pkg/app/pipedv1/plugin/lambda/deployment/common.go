@@ -152,12 +152,25 @@ func saveOriginalTrafficConfig(
 	if err != nil {
 		return nil, false, err
 	}
+
+	// Preserve the initial pre-deployment snapshot across retries so resuming after an alias
+	// update does not overwrite the original rollback target with the candidate traffic config.
+	key := originalTrafficMetadataKey(runningCommitHash)
+	_, found, err := mdStore.GetDeploymentPluginMetadata(ctx, key)
+	if err != nil {
+		lp.Errorf("Unable to read original traffic config for rollback: %v", err)
+		return nil, true, err
+	}
+	if found {
+		return trafficCfg, true, nil
+	}
+
 	encoded, err := trafficCfg.Encode()
 	if err != nil {
 		lp.Errorf("Unable to encode current traffic config for rollback: %v", err)
 		return nil, true, err
 	}
-	if err := mdStore.PutDeploymentPluginMetadata(ctx, originalTrafficMetadataKey(runningCommitHash), encoded); err != nil {
+	if err := mdStore.PutDeploymentPluginMetadata(ctx, key, encoded); err != nil {
 		lp.Errorf("Unable to store current traffic config for rollback: %v", err)
 		return nil, true, err
 	}

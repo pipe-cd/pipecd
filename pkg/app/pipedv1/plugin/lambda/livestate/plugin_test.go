@@ -16,6 +16,7 @@ package livestate
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -142,7 +143,44 @@ spec:
 		assert.Equal(t, resourceTypeAlias, resp.LiveState.Resources[1].ResourceType)
 	})
 
-	t.Run("commit mismatch reports OutOfSync", func(t *testing.T) {
+	t.Run("unrelated repository HEAD commit still reports Synced", func(t *testing.T) {
+		p := &Plugin{
+			client: &mockClient{
+				getFunctionFn: func(_ context.Context, _ string) (*lambda.GetFunctionOutput, error) {
+					return &lambda.GetFunctionOutput{
+						Configuration: &types.FunctionConfiguration{
+							FunctionArn:      aws.String("arn:aws:lambda:us-east-1:123:function:demo-fn"),
+							FunctionName:     aws.String("demo-fn"),
+							Role:             aws.String("arn:aws:iam::123:role/r"),
+							MemorySize:       aws.Int32(256),
+							Timeout:          aws.Int32(15),
+							Architectures:    []types.Architecture{types.ArchitectureX8664},
+							EphemeralStorage: &types.EphemeralStorage{Size: aws.Int32(512)},
+							VpcConfig:        &types.VpcConfigResponse{},
+							State:            types.StateActive,
+						},
+						Code: &types.FunctionCodeLocation{
+							ImageUri: aws.String("123.dkr.ecr.us-east-1.amazonaws.com/demo:v1"),
+						},
+						Tags: map[string]string{
+							provider.LabelCommitHash: "commit-old",
+						},
+					}, nil
+				},
+				getTrafficConfigFn: func(_ context.Context, _ provider.FunctionManifest) (provider.RoutingTrafficConfig, error) {
+					return provider.RoutingTrafficConfig{
+						provider.TrafficPrimaryVersionKeyName: {Version: "3", Percent: 100},
+					}, nil
+				},
+			},
+		}
+
+		resp, err := p.GetLivestate(context.Background(), &lambdaconfig.PluginConfig{}, dts, input)
+		require.NoError(t, err)
+		assert.Equal(t, sdk.ApplicationSyncStateSynced, resp.SyncState.Status)
+	})
+
+	t.Run("missing Service alias reports OutOfSync", func(t *testing.T) {
 		p := &Plugin{
 			client: &mockClient{
 				getFunctionFn: func(_ context.Context, _ string) (*lambda.GetFunctionOutput, error) {
@@ -150,12 +188,13 @@ spec:
 						Configuration: &types.FunctionConfiguration{
 							FunctionArn:  aws.String("arn:aws:lambda:us-east-1:123:function:demo-fn"),
 							FunctionName: aws.String("demo-fn"),
+							Role:         aws.String("arn:aws:iam::123:role/r"),
 							MemorySize:   aws.Int32(256),
 							Timeout:      aws.Int32(15),
 							State:        types.StateActive,
 						},
-						Tags: map[string]string{
-							provider.LabelCommitHash: "commit-old",
+						Code: &types.FunctionCodeLocation{
+							ImageUri: aws.String("123.dkr.ecr.us-east-1.amazonaws.com/demo:v1"),
 						},
 					}, nil
 				},
@@ -168,6 +207,63 @@ spec:
 		resp, err := p.GetLivestate(context.Background(), &lambdaconfig.PluginConfig{}, dts, input)
 		require.NoError(t, err)
 		assert.Equal(t, sdk.ApplicationSyncStateOutOfSync, resp.SyncState.Status)
+		assert.Contains(t, resp.SyncState.ShortReason, provider.DefaultAliasName)
+	})
+
+	t.Run("alias query error propagates error", func(t *testing.T) {
+		wantErr := errors.New("access denied")
+		p := &Plugin{
+			client: &mockClient{
+				getFunctionFn: func(_ context.Context, _ string) (*lambda.GetFunctionOutput, error) {
+					return &lambda.GetFunctionOutput{
+						Configuration: &types.FunctionConfiguration{
+							FunctionArn:  aws.String("arn:aws:lambda:us-east-1:123:function:demo-fn"),
+							FunctionName: aws.String("demo-fn"),
+							State:        types.StateActive,
+						},
+					}, nil
+				},
+				getTrafficConfigFn: func(_ context.Context, _ provider.FunctionManifest) (provider.RoutingTrafficConfig, error) {
+					return nil, wantErr
+				},
+			},
+		}
+
+		_, err := p.GetLivestate(context.Background(), &lambdaconfig.PluginConfig{}, dts, input)
+		require.ErrorIs(t, err, wantErr)
+	})
+
+	t.Run("VPC or architecture or user tag drift reports OutOfSync", func(t *testing.T) {
+		p := &Plugin{
+			client: &mockClient{
+				getFunctionFn: func(_ context.Context, _ string) (*lambda.GetFunctionOutput, error) {
+					return &lambda.GetFunctionOutput{
+						Configuration: &types.FunctionConfiguration{
+							FunctionArn:   aws.String("arn:aws:lambda:us-east-1:123:function:demo-fn"),
+							FunctionName:  aws.String("demo-fn"),
+							Role:          aws.String("arn:aws:iam::123:role/r"),
+							MemorySize:    aws.Int32(256),
+							Timeout:       aws.Int32(15),
+							Architectures: []types.Architecture{types.ArchitectureArm64},
+							State:         types.StateActive,
+						},
+						Code: &types.FunctionCodeLocation{
+							ImageUri: aws.String("123.dkr.ecr.us-east-1.amazonaws.com/demo:v1"),
+						},
+					}, nil
+				},
+				getTrafficConfigFn: func(_ context.Context, _ provider.FunctionManifest) (provider.RoutingTrafficConfig, error) {
+					return provider.RoutingTrafficConfig{
+						provider.TrafficPrimaryVersionKeyName: {Version: "3", Percent: 100},
+					}, nil
+				},
+			},
+		}
+
+		resp, err := p.GetLivestate(context.Background(), &lambdaconfig.PluginConfig{}, dts, input)
+		require.NoError(t, err)
+		assert.Equal(t, sdk.ApplicationSyncStateOutOfSync, resp.SyncState.Status)
+		assert.Equal(t, "architectures differ", resp.SyncState.Reason)
 	})
 
 	t.Run("function not found reports OutOfSync", func(t *testing.T) {

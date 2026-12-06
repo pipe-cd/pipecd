@@ -22,6 +22,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestApplicationSpec_UnmarshalJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "omitted input applies default function manifest file",
+			raw:  `{}`,
+			want: "function.yaml",
+		},
+		{
+			name: "empty input applies default function manifest file",
+			raw:  `{"input":{}}`,
+			want: "function.yaml",
+		},
+		{
+			name: "explicit function manifest file",
+			raw:  `{"input":{"functionManifestFile":"custom/fn.yaml"}}`,
+			want: "custom/fn.yaml",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var got ApplicationSpec
+			require.NoError(t, json.Unmarshal([]byte(tc.raw), &got))
+			assert.Equal(t, tc.want, got.Input.FunctionManifestFile)
+		})
+	}
+}
+
 func TestDeploymentInput_UnmarshalJSON(t *testing.T) {
 	t.Parallel()
 

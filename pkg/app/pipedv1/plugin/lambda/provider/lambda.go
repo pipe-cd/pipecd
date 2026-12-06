@@ -16,6 +16,9 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -39,11 +42,12 @@ const (
 	// RetryIntervalDuration is the constant wait duration between Lambda API retries.
 	RetryIntervalDuration = 1 * time.Minute
 
-	LabelManagedBy   = "pipecd-dev-managed-by"
-	LabelPiped       = "pipecd-dev-piped"
-	LabelApplication = "pipecd-dev-application"
-	LabelCommitHash  = "pipecd-dev-commit-hash"
-	ManagedByPiped   = "piped"
+	LabelManagedBy    = "pipecd-dev-managed-by"
+	LabelPiped        = "pipecd-dev-piped"
+	LabelApplication  = "pipecd-dev-application"
+	LabelCommitHash   = "pipecd-dev-commit-hash"
+	LabelArtifactHash = "pipecd-dev-artifact-hash"
+	ManagedByPiped    = "piped"
 )
 
 // ErrNotFound is returned when the requested Lambda function or alias does not exist.
@@ -124,11 +128,41 @@ func LoadFunctionManifest(appDir, functionManifestFile string) (FunctionManifest
 
 // InjectManagementTags sets PipeCD management tags on fm without mutating caller maps.
 func InjectManagementTags(fm *FunctionManifest, pipedID, appID, commitHash string) {
-	tags := make(map[string]string, len(fm.Spec.Tags)+4)
+	tags := make(map[string]string, len(fm.Spec.Tags)+5)
 	maps.Copy(tags, fm.Spec.Tags)
 	tags[LabelManagedBy] = ManagedByPiped
 	tags[LabelPiped] = pipedID
 	tags[LabelApplication] = appID
 	tags[LabelCommitHash] = commitHash
+	tags[LabelArtifactHash] = ArtifactHash(*fm)
 	fm.Spec.Tags = tags
+}
+
+// ArtifactHash returns a deterministic short hash of the function's deployable code/artifact source.
+func ArtifactHash(fm FunctionManifest) string {
+	payload, _ := json.Marshal(struct {
+		ImageURI        string     `json:"image,omitempty"`
+		S3Bucket        string     `json:"s3Bucket,omitempty"`
+		S3Key           string     `json:"s3Key,omitempty"`
+		S3ObjectVersion string     `json:"s3ObjectVersion,omitempty"`
+		SourceCode      SourceCode `json:"source,omitempty"`
+	}{
+		ImageURI:        fm.Spec.ImageURI,
+		S3Bucket:        fm.Spec.S3Bucket,
+		S3Key:           fm.Spec.S3Key,
+		S3ObjectVersion: fm.Spec.S3ObjectVersion,
+		SourceCode:      fm.Spec.SourceCode,
+	})
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:8])
+}
+
+// IsManagementTagKey reports whether key is one of the PipeCD-managed AWS tags.
+func IsManagementTagKey(key string) bool {
+	switch key {
+	case LabelManagedBy, LabelPiped, LabelApplication, LabelCommitHash, LabelArtifactHash:
+		return true
+	default:
+		return false
+	}
 }

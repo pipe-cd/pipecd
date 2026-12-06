@@ -194,3 +194,46 @@ func TestCanaryRolloutAndPromoteAndRollback(t *testing.T) {
 		provider.TrafficSecondaryVersionKeyName: {Version: "2", Percent: 0},
 	}, updatedTraffic)
 }
+
+func TestSaveOriginalTrafficConfig_PreservesFirstSnapshotAcrossRetries(t *testing.T) {
+	t.Parallel()
+
+	md := newFakeMetadataStore()
+	callCount := 0
+	client := &mockLambdaClient{
+		getTrafficConfigFn: func(_ context.Context, _ provider.FunctionManifest) (provider.RoutingTrafficConfig, error) {
+			callCount++
+			if callCount == 1 {
+				return provider.RoutingTrafficConfig{
+					provider.TrafficPrimaryVersionKeyName: {Version: "1", Percent: 100},
+				}, nil
+			}
+			// Simulate retry observing the already-updated candidate traffic.
+			return provider.RoutingTrafficConfig{
+				provider.TrafficPrimaryVersionKeyName:   {Version: "2", Percent: 100},
+				provider.TrafficSecondaryVersionKeyName: {Version: "1", Percent: 0},
+			}, nil
+		},
+	}
+
+	fm := provider.FunctionManifest{Spec: provider.FunctionManifestSpec{Name: "my-fn"}}
+
+	cfg1, found1, err := saveOriginalTrafficConfig(context.Background(), &fakeLogPersister{}, md, client, fm, "commit-1")
+	require.NoError(t, err)
+	require.True(t, found1)
+	assert.Equal(t, "1", cfg1[provider.TrafficPrimaryVersionKeyName].Version)
+
+	cfg2, found2, err := saveOriginalTrafficConfig(context.Background(), &fakeLogPersister{}, md, client, fm, "commit-1")
+	require.NoError(t, err)
+	require.True(t, found2)
+	assert.Equal(t, "2", cfg2[provider.TrafficPrimaryVersionKeyName].Version)
+
+	raw, ok, err := md.GetDeploymentPluginMetadata(context.Background(), originalTrafficMetadataKey("commit-1"))
+	require.NoError(t, err)
+	require.True(t, ok)
+	var saved provider.RoutingTrafficConfig
+	require.NoError(t, saved.Decode([]byte(raw)))
+	assert.Equal(t, provider.RoutingTrafficConfig{
+		provider.TrafficPrimaryVersionKeyName: {Version: "1", Percent: 100},
+	}, saved)
+}
