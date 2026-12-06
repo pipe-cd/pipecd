@@ -62,6 +62,22 @@ func buildStageTargets(
 	return targets
 }
 
+// resolveStageTargets builds and filters the target list for a stage and
+// verifies that at least one deploy target matched.
+func resolveStageTargets(
+	lp sdk.StageLogPersister,
+	dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig],
+	appMultiTargets []kubeconfig.KubernetesMultiTarget,
+	stageMultiTargets []string,
+) ([]stageTarget, bool) {
+	targets := filterStageTargets(buildStageTargets(lp, dts, appMultiTargets), stageMultiTargets)
+	if len(targets) == 0 {
+		lp.Error("No matching deploy targets found to execute stage")
+		return nil, false
+	}
+	return targets, true
+}
+
 // runOnTargets fans out fn across targets in parallel using errgroup.
 // A failure on one target does not cancel the others, so every target runs to
 // the end and reports its own status.
@@ -73,6 +89,10 @@ func runOnTargets(
 	targets []stageTarget,
 	fn func(ctx context.Context, dt *sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], mt *kubeconfig.KubernetesMultiTarget) sdk.StageStatus,
 ) (sdk.StageStatus, []sdk.DeployTargetStatus) {
+	if len(targets) == 0 {
+		lp.Error("No matching deploy targets found to execute stage")
+		return sdk.StageStatusFailure, nil
+	}
 	type result struct {
 		name   string
 		status sdk.StageStatus
