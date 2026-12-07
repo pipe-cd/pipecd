@@ -81,7 +81,15 @@ Create a new secret in [Secret Manager](https://cloud.google.com/secret-manager/
 gcloud secrets create cloudrun-piped-config --data-file={PATH_TO_CONFIG_FILE}
 ```
 
-Then make sure that Cloud Run has permission to access that secret as described in the [Cloud Run secret access guide](https://cloud.google.com/run/docs/configuring/secrets#access-secret).
+`piped` reads the configuration from Secret Manager itself, so the service account that the Cloud Run service runs as needs the Secret Manager Secret Accessor role on that secret:
+
+```console
+gcloud secrets add-iam-policy-binding cloudrun-piped-config \
+  --member="serviceAccount:{SERVICE_ACCOUNT_EMAIL}" \
+  --role="roles/secretmanager.secretAccessor"
+```
+
+Replace `{SERVICE_ACCOUNT_EMAIL}` with the email of that service account. If you don't set one, Cloud Run uses the Compute Engine default service account. See [Cloud Run service identity](https://cloud.google.com/run/docs/securing/service-identity).
 
 ### Running `piped` on Cloud Run
 
@@ -121,6 +129,12 @@ spec:
 > [ghcr.io/pipe-cd/pipedv1-exp](https://github.com/pipe-cd/pipecd/pkgs/container/pipedv1-exp)
 
 Note: Be sure to add `- --insecure=true` to the args if your Control Plane does not have TLS enabled yet.
+
+>**Note:**
+> Cloud Run keeps the container's file system in memory, so everything `piped` writes to disk counts against the `memory` limit above. That includes plugin binaries in `~/.piped/plugins`, tools in `~/.piped/tools`, and Git clones. If you add several plugins or deploy from large repositories, raise the limit. See the [Cloud Run container runtime contract](https://cloud.google.com/run/docs/container-contract#filesystem).
+
+>**Note:**
+> `piped` reads the configuration from Secret Manager only once, when it starts. Adding a new secret version does not change a running `piped`. To apply a configuration change, add the new version, then restart `piped` by deploying a new revision of the Cloud Run service: change any value under `spec.template` in the manifest and run `gcloud run services replace` again. See [Deploy a new revision of an existing service](https://cloud.google.com/run/docs/deploying#revision).
 
 Apply the Cloud Run service:
 

@@ -116,23 +116,47 @@ gcloud projects add-iam-policy-binding {GCP_PROJECT_ID} \
 
 ### Running `piped` on a Google Cloud VM
 
-Use `gcloud compute instances create-with-container` to run `piped` as a container on a VM. The following example shows how to configure the instance to read the configuration from Secret Manager.
+Run `piped` as a Docker container on a VM that uses [Container-Optimized OS](https://cloud.google.com/container-optimized-os/docs). A startup script on the VM pulls the image and starts `piped`, which reads its configuration from Secret Manager.
+
+>**Note:**
+> Don't use `gcloud compute instances create-with-container`. That command relies on the container startup agent, which is deprecated, and workflows that use it stopped working on July 31, 2026. See [Prepare for the container startup agent shutdown](https://cloud.google.com/compute/docs/containers/prepare-for-container-agent-shutdown).
+
+Create a startup script named `piped-startup.sh`:
+
+```bash
+#!/bin/bash
+
+# Stop and remove the piped container if it already exists.
+docker stop piped || true
+docker rm piped || true
+
+docker run \
+  --name=piped \
+  --restart=always \
+  --detach \
+  ghcr.io/pipe-cd/pipedv1-exp:<version> \
+  run \
+  --config-gcp-secret=projects/{GCP_PROJECT_ID}/secrets/vm-piped-config/versions/latest
+```
+
+Create the VM with that startup script:
 
 ```console
-gcloud compute instances create-with-container vm-piped \
-  --container-image="ghcr.io/pipe-cd/pipedv1-exp:<version>" \
-  --container-arg="run" \
-  --container-arg="--config-gcp-secret=projects/{GCP_PROJECT_ID}/secrets/vm-piped-config/versions/{SECRET_VERSION}" \
+gcloud compute instances create vm-piped \
+  --image-family=cos-stable \
+  --image-project=cos-cloud \
   --network="{VPC_NETWORK}" \
   --subnet="{VPC_SUBNET}" \
   --scopes="cloud-platform" \
-  --service-account="vm-piped@{GCP_PROJECT_ID}.iam.gserviceaccount.com"
+  --service-account="vm-piped@{GCP_PROJECT_ID}.iam.gserviceaccount.com" \
+  --metadata=google-logging-enabled=true \
+  --metadata-from-file=startup-script=piped-startup.sh
 ```
 
 >**Note:**
 > Replace `<version>` with the `piped` version you want to use. You can find the list of published versions here:
 > [ghcr.io/pipe-cd/pipedv1-exp](https://github.com/pipe-cd/pipecd/pkgs/container/pipedv1-exp)
 
-Note: Be sure to add `--container-arg="--insecure=true"` to the command above if your Control Plane does not have TLS enabled yet.
+Note: Be sure to add `--insecure=true` after `run` in the startup script if your Control Plane does not have TLS enabled yet.
 
-After that, you should see on the PipeCD web **Settings** page that `piped` is connected to the Control Plane. You can also view `piped` logs as described in the [Compute Engine container logs documentation](https://cloud.google.com/compute/docs/containers/deploying-containers#viewing_logs).
+After that, you should see on the PipeCD web **Settings** page that `piped` is connected to the Control Plane. `google-logging-enabled=true` turns on the Container-Optimized OS logging agent, which sends `piped` logs to Cloud Logging under the `cos_containers` log name. See [Using Cloud Logging with Container-Optimized OS](https://cloud.google.com/container-optimized-os/docs/how-to/logging).
