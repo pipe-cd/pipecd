@@ -1,0 +1,24 @@
+// Lightweight Markdown checks for PipeCD docs.
+// Only rules backed by the Documentation Style Guide and the Accessibility Guide
+// (docs/content/en/docs-v1.0.x/contribution-guidelines/) are enabled.
+// Run locally with `make lint/docs`.
+{
+  "config": {
+    "default": false,
+
+    // Accessibility
+    "MD001": true,                                   // heading-increment: don't skip heading levels
+    "MD025": { "front_matter_title": "^\\s*title\\s*[:=]" }, // single-h1: front matter title is the h1
+    "MD045": true,                                   // no-alt-text: images need alt text
+    "MD059": true,                                   // descriptive-link-text: no "click here", "link", "here"
+    "MD034": true,                                   // no-bare-urls
+    "MD042": true,                                   // no-empty-links
+
+    // Style
+    "MD040": true                                    // fenced-code-language: set a language on code blocks
+  },
+  "ignores": [
+    "themes/**",
+    "node_modules/**"
+  ]
+}
