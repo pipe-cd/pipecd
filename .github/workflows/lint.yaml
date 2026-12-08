@@ -98,6 +98,22 @@ jobs:
       - name: Lint all Helm charts
         run: make lint/helm
 
+  # Style and accessibility checks for docs changed in this PR or push.
+  # See docs/.markdownlint-cli2.jsonc and docs/.vale.ini for the rules.
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Lint changed docs
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: make lint/docs
+
   govulncheck:
     runs-on: ubuntu-24.04
     needs: list-go-modules
