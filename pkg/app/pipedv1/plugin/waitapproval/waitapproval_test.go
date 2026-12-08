@@ -16,6 +16,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -42,6 +43,10 @@ type mockStageClient struct {
 	keepPolling bool
 	// waiting is closed when ListStageCommands starts waiting for new commands.
 	waiting chan struct{}
+	// getErr and putErrs make GetStageMetadata and PutStageMetadata fail.
+	// putErrs is keyed by the metadata key.
+	getErr  error
+	putErrs map[string]error
 }
 
 func newMockStageClient(t *testing.T) *mockStageClient {
@@ -53,11 +58,17 @@ func newMockStageClient(t *testing.T) *mockStageClient {
 }
 
 func (m *mockStageClient) GetStageMetadata(_ context.Context, key string) (string, bool, error) {
+	if m.getErr != nil {
+		return "", false, m.getErr
+	}
 	v, ok := m.stageMetadata[key]
 	return v, ok, nil
 }
 
 func (m *mockStageClient) PutStageMetadata(_ context.Context, key, value string) error {
+	if err := m.putErrs[key]; err != nil {
+		return err
+	}
 	m.stageMetadata[key] = value
 	return nil
 }
@@ -227,6 +238,52 @@ func Test_checkApproval_reportsProgressWhileWaiting(t *testing.T) {
 
 	cancel()
 	assert.False(t, <-done)
+}
+
+func Test_checkApproval_failedToGetApprovedUsers(t *testing.T) {
+	t.Parallel()
+	p := &plugin{}
+
+	m := newMockStageClient(t)
+	m.getErr = errors.New("get failed")
+	m.commands = []*sdk.StageCommand{{Commander: "alice", Type: sdk.CommandTypeApproveStage}}
+
+	approved := p.checkApproval(context.Background(), 1, m.lp, m)
+	assert.False(t, approved)
+	// Nothing should be saved when the saved approvals cannot be read.
+	assert.Empty(t, m.stageMetadata)
+}
+
+func Test_checkApproval_duplicatedExistingApprovers(t *testing.T) {
+	t.Parallel()
+	p := &plugin{}
+
+	m := newMockStageClient(t)
+	m.stageMetadata[sdk.MetadataKeyStageApprovedUsers] = "alice, alice"
+	m.commands = []*sdk.StageCommand{{Commander: "bob", Type: sdk.CommandTypeApproveStage}}
+
+	// The same user saved twice counts once, so a second approver is still needed.
+	approved := p.checkApproval(context.Background(), 2, m.lp, m)
+	assert.True(t, approved)
+	assert.Equal(t, "alice, bob", m.stageMetadata[sdk.MetadataKeyStageApprovedUsers])
+	assert.Equal(t, "Approved by: alice, bob", m.stageMetadata[sdk.MetadataKeyStageDisplay])
+}
+
+func Test_checkApproval_failedToSaveMetadata(t *testing.T) {
+	t.Parallel()
+	p := &plugin{}
+
+	m := newMockStageClient(t)
+	m.putErrs = map[string]error{
+		sdk.MetadataKeyStageApprovedUsers: errors.New("put approved users failed"),
+		sdk.MetadataKeyStageDisplay:       errors.New("put display failed"),
+	}
+	m.commands = []*sdk.StageCommand{{Commander: "alice", Type: sdk.CommandTypeApproveStage}}
+
+	// Failing to save the progress must not stop the stage from being approved.
+	approved := p.checkApproval(context.Background(), 1, m.lp, m)
+	assert.True(t, approved)
+	assert.Empty(t, m.stageMetadata)
 }
 
 func Test_getApprovedUsers(t *testing.T) {
