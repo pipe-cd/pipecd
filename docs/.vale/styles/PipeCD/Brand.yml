@@ -1,0 +1,10 @@
+extends: substitution
+message: "Use '%s' instead of '%s'."
+level: error
+ignorecase: false
+swap:
+  Pipecd: PipeCD
+  pipeCD: PipeCD
+  PipeCd: PipeCD
+  Pipe CD: PipeCD
+  PIPECD: PipeCD
