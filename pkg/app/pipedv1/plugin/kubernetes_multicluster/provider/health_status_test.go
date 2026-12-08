@@ -194,6 +194,73 @@ func Test_statefulSetHealthStatus(t *testing.T) {
 			wantMsg: "Waiting for partitioned roll out to finish because 2 out of 3 new pods have been updated",
 		},
 		{
+			name: "Partitioned rollout completed",
+			obj: &appsv1.StatefulSet{
+				Spec: appsv1.StatefulSetSpec{
+					Replicas: int32Ptr(5),
+					UpdateStrategy: appsv1.StatefulSetUpdateStrategy{
+						Type: appsv1.RollingUpdateStatefulSetStrategyType,
+						RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{
+							Partition: int32Ptr(2),
+						},
+					},
+				},
+				Status: appsv1.StatefulSetStatus{
+					ObservedGeneration: 1,
+					ReadyReplicas:      5,
+					UpdateRevision:     "rev2",
+					CurrentRevision:    "rev1",
+					UpdatedReplicas:    3,
+				},
+			},
+			want:    sdk.ResourceHealthStateHealthy,
+			wantMsg: "",
+		},
+		{
+			name: "RollingUpdate with nil partition and UpdateRevision != CurrentRevision",
+			obj: &appsv1.StatefulSet{
+				Spec: appsv1.StatefulSetSpec{
+					Replicas: int32Ptr(2),
+					UpdateStrategy: appsv1.StatefulSetUpdateStrategy{
+						Type:          appsv1.RollingUpdateStatefulSetStrategyType,
+						RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{},
+					},
+				},
+				Status: appsv1.StatefulSetStatus{
+					ObservedGeneration: 1,
+					ReadyReplicas:      2,
+					UpdateRevision:     "rev2",
+					CurrentRevision:    "rev1",
+					UpdatedReplicas:    1,
+				},
+			},
+			want:    sdk.ResourceHealthStateUnhealthy,
+			wantMsg: "Waiting for statefulset rolling update to complete 1 pods at revision rev2",
+		},
+		{
+			name: "RollingUpdate with zero partition and UpdateRevision != CurrentRevision",
+			obj: &appsv1.StatefulSet{
+				Spec: appsv1.StatefulSetSpec{
+					Replicas: int32Ptr(2),
+					UpdateStrategy: appsv1.StatefulSetUpdateStrategy{
+						Type: appsv1.RollingUpdateStatefulSetStrategyType,
+						RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{
+							Partition: int32Ptr(0),
+						},
+					},
+				},
+				Status: appsv1.StatefulSetStatus{
+					ObservedGeneration: 1,
+					ReadyReplicas:      2,
+					UpdateRevision:     "rev2",
+					CurrentRevision:    "rev1",
+					UpdatedReplicas:    1,
+				},
+			},
+			want:    sdk.ResourceHealthStateUnhealthy,
+			wantMsg: "Waiting for statefulset rolling update to complete 1 pods at revision rev2",
+		},
+		{
 			name: "UpdateRevision != CurrentRevision",
 			obj: &appsv1.StatefulSet{
 				Spec: appsv1.StatefulSetSpec{Replicas: int32Ptr(2)},

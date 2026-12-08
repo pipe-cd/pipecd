@@ -174,6 +174,7 @@ func determineDeploymentHealth(obj *unstructured.Unstructured) (status model.Kub
 	}
 	if cond != nil && cond.Reason == timedOutReason {
 		desc = fmt.Sprintf("Deployment %q exceeded its progress deadline", obj.GetName())
+		return
 	}
 
 	if d.Spec.Replicas == nil {
@@ -223,14 +224,17 @@ func determineStatefulSetHealth(obj *unstructured.Unstructured) (status model.Ku
 		return
 	}
 
-	// Check if the partitioned roll out is in progress.
-	if s.Spec.UpdateStrategy.Type == appsv1.RollingUpdateStatefulSetStrategyType && s.Spec.UpdateStrategy.RollingUpdate != nil {
-		if s.Spec.Replicas != nil && s.Spec.UpdateStrategy.RollingUpdate.Partition != nil {
-			if s.Status.UpdatedReplicas < (*s.Spec.Replicas - *s.Spec.UpdateStrategy.RollingUpdate.Partition) {
-				desc = fmt.Sprintf("Waiting for partitioned roll out to finish because %d out of %d new pods have been updated",
-					s.Status.UpdatedReplicas, (*s.Spec.Replicas - *s.Spec.UpdateStrategy.RollingUpdate.Partition))
-				return
-			}
+	// Check if an explicitly partitioned roll out is in progress.
+	// Note that RollingUpdate with nil or 0 partition is a standard rolling update
+	// and must still verify UpdateRevision == CurrentRevision below.
+	if s.Spec.UpdateStrategy.Type == appsv1.RollingUpdateStatefulSetStrategyType &&
+		s.Spec.UpdateStrategy.RollingUpdate != nil &&
+		s.Spec.UpdateStrategy.RollingUpdate.Partition != nil &&
+		*s.Spec.UpdateStrategy.RollingUpdate.Partition > 0 {
+		if s.Status.UpdatedReplicas < (*s.Spec.Replicas - *s.Spec.UpdateStrategy.RollingUpdate.Partition) {
+			desc = fmt.Sprintf("Waiting for partitioned roll out to finish because %d out of %d new pods have been updated",
+				s.Status.UpdatedReplicas, (*s.Spec.Replicas - *s.Spec.UpdateStrategy.RollingUpdate.Partition))
+			return
 		}
 		status = model.KubernetesResourceState_HEALTHY
 		return
