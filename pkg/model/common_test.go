@@ -193,5 +193,9 @@ func TestSyncStrategyFromString(t *testing.T) {
 }
 
 func TestSyncStrategyStrings(t *testing.T) {
-	assert.ElementsMatch(t, []string{"AUTO", "QUICK_SYNC", "PIPELINE"}, SyncStrategyStrings())
+	assert.Equal(t, []string{"AUTO", "QUICK_SYNC", "PIPELINE"}, SyncStrategyStrings())
+}
+
+func TestApplicationKindStrings(t *testing.T) {
+	assert.Equal(t, []string{"KUBERNETES", "TERRAFORM", "LAMBDA", "CLOUDRUN", "ECS"}, ApplicationKindStrings())
 }

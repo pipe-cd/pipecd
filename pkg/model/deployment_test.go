@@ -159,6 +159,18 @@ func TestStageStatus_IsCompleted(t *testing.T) {
 	}
 }
 
+func TestDeploymentStatusStrings(t *testing.T) {
+	assert.Equal(t, []string{
+		"DEPLOYMENT_PENDING",
+		"DEPLOYMENT_PLANNED",
+		"DEPLOYMENT_RUNNING",
+		"DEPLOYMENT_ROLLING_BACK",
+		"DEPLOYMENT_SUCCESS",
+		"DEPLOYMENT_FAILURE",
+		"DEPLOYMENT_CANCELLED",
+	}, DeploymentStatusStrings())
+}
+
 func TestDeploymentStatus_IsCompleted(t *testing.T) {
 	testcases := []struct {
 		name   string
