@@ -8,7 +8,7 @@ description: >
 
 PipeCD's plugin architecture allows anyone to extend `piped`'s capabilities by creating custom plugins. This guide explains how to develop and contribute plugins.
 
-For more links and local development notes, see [Plugin development resources](./plugin-development-resources/).
+To build your first plugin step by step, follow the [Creating a Plugin](/docs-v1.0.x/plugins/creating-a-plugin/) tutorial. For more links and local development notes, see [Plugin development resources](./plugin-development-resources/).
 
 ## Understanding the plugin architecture
 
@@ -131,6 +131,7 @@ The [community-plugins repository](https://github.com/pipe-cd/community-plugins)
 
 ## Resources
 
+- [Creating a Plugin tutorial](/docs-v1.0.x/plugins/creating-a-plugin/)
 - [Plugin development resources](./plugin-development-resources/)
 - [Plugin Architecture RFC](https://github.com/pipe-cd/pipecd/blob/master/docs/rfcs/0015-pipecd-plugin-arch-meta.md)
 - [Plugin Concepts](/docs-v1.0.x/concepts/#plugins)
