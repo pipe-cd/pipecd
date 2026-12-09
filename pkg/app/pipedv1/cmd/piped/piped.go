@@ -68,6 +68,7 @@ import (
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/statsreporter"
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/trigger"
 	"github.com/pipe-cd/pipecd/pkg/app/server/service/pipedservice"
+	"github.com/pipe-cd/pipecd/pkg/backoff"
 	"github.com/pipe-cd/pipecd/pkg/cli"
 	config "github.com/pipe-cd/pipecd/pkg/configv1"
 	"github.com/pipe-cd/pipecd/pkg/crypto"
@@ -762,6 +763,10 @@ func (p *piped) initializeSecretDecrypter(cfg *config.PipedSpec) (crypto.Decrypt
 }
 
 func (p *piped) sendPipedMeta(ctx context.Context, client pipedservice.Client, cfg *config.PipedSpec, logger *zap.Logger) error {
+	return p.sendPipedMetaWithRetry(ctx, client, cfg, pipedservice.NewRetry(5), logger)
+}
+
+func (p *piped) sendPipedMetaWithRetry(ctx context.Context, client pipedservice.Client, cfg *config.PipedSpec, retry backoff.Retry, logger *zap.Logger) error {
 	repos := make([]*model.ApplicationGitRepository, 0, len(cfg.Repositories))
 	for _, r := range cfg.Repositories {
 		repos = append(repos, &model.ApplicationGitRepository{
@@ -818,9 +823,9 @@ func (p *piped) sendPipedMeta(ctx context.Context, client pipedservice.Client, c
 		}
 	}
 
-	retry := pipedservice.NewRetry(5)
 	_, err = retry.Do(ctx, func() (any, error) {
-		if res, err := client.ReportPipedMeta(ctx, req); err == nil {
+		res, reportErr := client.ReportPipedMeta(ctx, req)
+		if reportErr == nil {
 			cfg.Name = res.Name
 			if cfg.WebAddress == "" {
 				cfg.WebAddress = res.WebBaseUrl
@@ -829,9 +834,9 @@ func (p *piped) sendPipedMeta(ctx context.Context, client pipedservice.Client, c
 		}
 		logger.Warn("failed to report piped meta to control-plane, wait to the next retry",
 			zap.Int("calls", retry.Calls()),
-			zap.Error(err),
+			zap.Error(reportErr),
 		)
-		return nil, err
+		return nil, reportErr
 	})
 
 	return err
