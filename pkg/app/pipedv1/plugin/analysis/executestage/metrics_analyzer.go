@@ -67,6 +67,14 @@ func newMetricsAnalyzer(id string, cfg config.AnalysisMetrics, stageStartTime ti
 // run starts an analysis which runs the query at the given interval, until the context is done.
 // It returns an error when the number of failures exceeds the the failureLimit.
 func (a *metricsAnalyzer) run(ctx context.Context) error {
+	// An invalid range can never be satisfied, so fail before the first query
+	// instead of counting it as a failure on every interval.
+	if a.cfg.Strategy == config.AnalysisStrategyThreshold {
+		if err := a.cfg.Expected.Validate(); err != nil {
+			return fmt.Errorf("analysis '%s' failed: invalid \"expected\" for the THRESHOLD strategy: %w", a.id, err)
+		}
+	}
+
 	ticker := time.NewTicker(a.cfg.Interval.Duration())
 	defer ticker.Stop()
 
