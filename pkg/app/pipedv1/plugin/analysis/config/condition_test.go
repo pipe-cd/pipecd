@@ -63,3 +63,55 @@ func TestAnalysisExpectedString(t *testing.T) {
 		})
 	}
 }
+
+func TestAnalysisExpectedValidate(t *testing.T) {
+	testcases := []struct {
+		name    string
+		Min     *float64
+		Max     *float64
+		wantErr bool
+	}{
+		{
+			name:    "neither min nor max given",
+			wantErr: true,
+		},
+		{
+			name:    "only min given",
+			Min:     floatPointer(1.5),
+			wantErr: false,
+		},
+		{
+			name:    "only max given",
+			Max:     floatPointer(1.5),
+			wantErr: false,
+		},
+		{
+			name:    "min less than max",
+			Min:     floatPointer(1.5),
+			Max:     floatPointer(2.5),
+			wantErr: false,
+		},
+		{
+			name:    "min equal to max",
+			Min:     floatPointer(1.5),
+			Max:     floatPointer(1.5),
+			wantErr: false,
+		},
+		{
+			name:    "min greater than max",
+			Min:     floatPointer(2.5),
+			Max:     floatPointer(1.5),
+			wantErr: true,
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &AnalysisExpected{
+				Min: tc.Min,
+				Max: tc.Max,
+			}
+			err := e.Validate()
+			assert.Equal(t, tc.wantErr, err != nil)
+		})
+	}
+}
