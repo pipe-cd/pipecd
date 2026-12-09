@@ -124,7 +124,7 @@ func (a *metricsAnalyzer) run(ctx context.Context) error {
 // Return an error if the evaluation could not be executed normally.
 func (a *metricsAnalyzer) analyzeWithThreshold(ctx context.Context) (bool, error) {
 	if err := a.cfg.Expected.Validate(); err != nil {
-		return false, fmt.Errorf("\"expected\" is required to analyze with the THRESHOLD strategy")
+		return false, fmt.Errorf("invalid \"expected\" for the THRESHOLD strategy: %w", err)
 	}
 
 	now := time.Now()
