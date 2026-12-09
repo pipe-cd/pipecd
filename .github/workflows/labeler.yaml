@@ -1,17 +1,49 @@
 name: labeler
 
+# Runs after the pull_request_event workflow instead of on pull_request_target.
+# It always uses the workflow file and the labeler configuration of the default branch,
+# and it never checks out or runs the code of the pull request.
 on:
-- pull_request_target
+  workflow_run:
+    workflows: [pull_request_event]
+    types: [completed]
 
 jobs:
   assign:
+    if: github.event.workflow_run.event == 'pull_request'
     permissions:
       contents: read
       pull-requests: write
     runs-on: ubuntu-24.04
     steps:
+    - name: Find the pull request
+      id: pr
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          // The workflow_run payload has no pull request for forks,
+          // so look it up by the head branch and check the head commit.
+          const run = context.payload.workflow_run;
+          if (!run.head_repository) {
+            console.log('The head repository does not exist anymore.');
+            return;
+          }
+          const pulls = await github.paginate(github.rest.pulls.list, {
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            state: 'open',
+            head: `${run.head_repository.owner.login}:${run.head_branch}`,
+          });
+          const pull = pulls.find(p => p.head.sha === run.head_sha);
+          if (!pull) {
+            console.log('No open pull request found for this run.');
+            return;
+          }
+          core.setOutput('number', pull.number);
     - uses: actions/labeler@v7
+      if: steps.pr.outputs.number != ''
       with:
         repo-token: "${{ secrets.GITHUB_TOKEN }}"
         sync-labels: true
         configuration-path: .github/labeler.yaml
+        pr-number: ${{ steps.pr.outputs.number }}
