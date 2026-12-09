@@ -48,7 +48,7 @@ type slack struct {
 	webURL      string
 	httpClient  *http.Client
 	slackClient *slackgo.Client
-	eventCh     chan model.NotificationEvent
+	queue       *eventQueue
 	logger      *zap.Logger
 }
 
@@ -71,7 +71,7 @@ func newSlackSender(name string, cfg config.NotificationReceiverSlack, webURL st
 		}
 		oauthtoken = string(oauthTokenFileData)
 	}
-	return &slack{
+	s := &slack{
 		name:   name,
 		config: cfg,
 		webURL: strings.TrimRight(webURL, "/"),
@@ -79,43 +79,22 @@ func newSlackSender(name string, cfg config.NotificationReceiverSlack, webURL st
 			Timeout: 5 * time.Second,
 		},
 		slackClient: slackgo.New(oauthtoken),
-		eventCh:     make(chan model.NotificationEvent, 100),
 		logger:      logger.Named("slack"),
-	}, nil
+	}
+	s.queue = newEventQueue(100, s.sendEvent, s.logger)
+	return s, nil
 }
 
 func (s *slack) Run(ctx context.Context) error {
-	for {
-		select {
-		case event, ok := <-s.eventCh:
-			if ok {
-				s.sendEvent(ctx, event)
-			}
-		case <-ctx.Done():
-			return nil
-		}
-	}
+	return s.queue.run(ctx)
 }
 
 func (s *slack) Notify(event model.NotificationEvent) {
-	s.eventCh <- event
+	s.queue.notify(event)
 }
 
 func (s *slack) Close(ctx context.Context) {
-	close(s.eventCh)
-
-	// Send all remaining events.
-	for {
-		select {
-		case event, ok := <-s.eventCh:
-			if !ok {
-				return
-			}
-			s.sendEvent(ctx, event)
-		case <-ctx.Done():
-			return
-		}
-	}
+	s.queue.close(ctx)
 }
 
 func (s *slack) sendEvent(ctx context.Context, event model.NotificationEvent) {
@@ -274,74 +253,74 @@ func (s *slack) buildSlackMessage(event model.NotificationEvent, webURL string) 
 	switch event.Type {
 	case model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGERED:
 		md := event.Metadata.(*model.NotificationEventDeploymentTriggered)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Triggered a new deployment for %q", md.Deployment.ApplicationName)
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_PLANNED:
 		md := event.Metadata.(*model.NotificationEventDeploymentPlanned)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Deployment for %q was planned", md.Deployment.ApplicationName)
 		text = md.Summary
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_STARTED:
 		md := event.Metadata.(*model.NotificationEventDeploymentStarted)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Deployment for %q was started", md.Deployment.ApplicationName)
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_WAIT_APPROVAL:
 		md := event.Metadata.(*model.NotificationEventDeploymentWaitApproval)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Deployment for %q is waiting for an approval", md.Deployment.ApplicationName)
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_APPROVED:
 		md := event.Metadata.(*model.NotificationEventDeploymentApproved)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Deployment for %q was approved", md.Deployment.ApplicationName)
 		text = fmt.Sprintf("Approved by %s", md.Approver)
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_SUCCEEDED:
 		md := event.Metadata.(*model.NotificationEventDeploymentSucceeded)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Deployment for %q was completed successfully", md.Deployment.ApplicationName)
 		color = slackSuccessColor
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_FAILED:
 		md := event.Metadata.(*model.NotificationEventDeploymentFailed)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Deployment for %q was failed", md.Deployment.ApplicationName)
 		text = md.Reason
 		color = slackErrorColor
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_CANCELLED:
 		md := event.Metadata.(*model.NotificationEventDeploymentCancelled)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Deployment for %q was cancelled", md.Deployment.ApplicationName)
 		text = fmt.Sprintf("Cancelled by %s", md.Commander)
 		color = slackWarnColor
-		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventData(md.Deployment, accounts, groups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGER_FAILED:
 		md := event.Metadata.(*model.NotificationEventDeploymentTriggerFailed)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
+		accounts := mergeMentions(md.MentionedAccounts, s.config.MentionedAccounts)
+		groups := mergeMentions(md.MentionedGroups, s.config.MentionedGroups)
 		title = fmt.Sprintf("Failed to trigger a new deployment for %s", md.Application.Name)
 		text = md.Reason
-		generateDeploymentEventDataForTriggerFailed(md.Application, md.CommitHash, md.CommitMessage, md.MentionedAccounts, md.MentionedGroups)
+		generateDeploymentEventDataForTriggerFailed(md.Application, md.CommitHash, md.CommitMessage, accounts, groups)
 
 	case model.NotificationEventType_EVENT_PIPED_STARTED:
 		md := event.Metadata.(*model.NotificationEventPipedStarted)
@@ -466,4 +445,14 @@ func getGroupsAsString(groups []string) string {
 		}
 	}
 	return strings.Join(formattedGroups, " ")
+}
+
+func mergeMentions(base, extra []string) []string {
+	if len(base) == 0 && len(extra) == 0 {
+		return nil
+	}
+	merged := make([]string, 0, len(base)+len(extra))
+	merged = append(merged, base...)
+	merged = append(merged, extra...)
+	return merged
 }

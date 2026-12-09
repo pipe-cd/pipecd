@@ -35,38 +35,30 @@ type webhook struct {
 	config     config.NotificationReceiverWebhook
 	webURL     string
 	httpClient *http.Client
-	eventCh    chan model.NotificationEvent
+	queue      *eventQueue
 	logger     *zap.Logger
 }
 
 func newWebhookSender(name string, cfg config.NotificationReceiverWebhook, webURL string, logger *zap.Logger) *webhook {
-	return &webhook{
+	w := &webhook{
 		name:   name,
 		config: cfg,
 		webURL: strings.TrimRight(webURL, "/"),
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
-		eventCh: make(chan model.NotificationEvent, eventChannelBufferSize),
-		logger:  logger.Named("webhook").With(zap.String("name", name)),
+		logger: logger.Named("webhook").With(zap.String("name", name)),
 	}
+	w.queue = newEventQueue(eventChannelBufferSize, w.sendEvent, w.logger)
+	return w
 }
 
 func (w *webhook) Run(ctx context.Context) error {
-	for {
-		select {
-		case event, ok := <-w.eventCh:
-			if ok {
-				w.sendEvent(ctx, event)
-			}
-		case <-ctx.Done():
-			return nil
-		}
-	}
+	return w.queue.run(ctx)
 }
 
 func (w *webhook) Notify(event model.NotificationEvent) {
-	w.eventCh <- event
+	w.queue.notify(event)
 }
 
 func (w *webhook) sendEvent(ctx context.Context, event model.NotificationEvent) {
@@ -103,18 +95,5 @@ func (w *webhook) sendEvent(ctx context.Context, event model.NotificationEvent) 
 }
 
 func (w *webhook) Close(ctx context.Context) {
-	close(w.eventCh)
-
-	// Send all remaining events.
-	for {
-		select {
-		case event, ok := <-w.eventCh:
-			if !ok {
-				return
-			}
-			w.sendEvent(ctx, event)
-		case <-ctx.Done():
-			return
-		}
-	}
+	w.queue.close(ctx)
 }
