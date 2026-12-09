@@ -238,7 +238,7 @@ func TestEnsurePrimaryRollout(t *testing.T) {
 					p := kubernetestest.NewMockLoader(ctrl)
 					p.EXPECT().LoadManifests(gomock.Any()).Return([]provider.Manifest{
 						provider.MakeManifest(provider.ResourceKey{
-							APIVersion: "apps/v1",
+							APIVersion: "networking.istio.io/v1beta1",
 							Kind:       "VirtualService",
 						}, &unstructured.Unstructured{
 							Object: map[string]any{"spec": map[string]any{}},
@@ -305,6 +305,72 @@ func TestEnsurePrimaryRollout(t *testing.T) {
 						Method: config.KubernetesTrafficRoutingMethodPodSelector,
 					},
 				},
+			},
+		},
+		{
+			name: "fail when Istio VirtualService is missing with prune enabled",
+			want: model.StageStatus_STAGE_FAILURE,
+			executor: &deployExecutor{
+				Input: executor.Input{
+					Deployment: &model.Deployment{
+						ApplicationId:     "app-id",
+						RunningCommitHash: "running-commit",
+						Trigger: &model.DeploymentTrigger{
+							Commit: &model.Commit{
+								Hash: "target-commit",
+							},
+						},
+					},
+					PipedConfig:  &config.PipedSpec{},
+					LogPersister: &fakeLogPersister{},
+					Stage:        &model.PipelineStage{},
+					StageConfig: config.PipelineStage{
+						K8sPrimaryRolloutStageOptions: &config.K8sPrimaryRolloutStageOptions{
+							AddVariantLabelToSelector: true,
+							Prune:                     true,
+						},
+					},
+					AppManifestsCache: func() cache.Cache {
+						c := cachetest.NewMockCache(ctrl)
+						c.EXPECT().Get("app-id/target-commit").Return(nil, cache.ErrNotFound)
+						c.EXPECT().Put("app-id/target-commit", gomock.Any()).Return(nil)
+						c.EXPECT().Get("app-id/running-commit").Return([]provider.Manifest{
+							provider.MakeManifest(provider.ResourceKey{
+								APIVersion: "apps/v1",
+								Kind:       provider.KindDeployment,
+								Name:       "live-primary",
+							}, &unstructured.Unstructured{
+								Object: map[string]any{"spec": map[string]any{}},
+							}),
+						}, nil).AnyTimes()
+						return c
+					}(),
+					Logger: zap.NewNop(),
+				},
+				loader: func() provider.Loader {
+					p := kubernetestest.NewMockLoader(ctrl)
+					p.EXPECT().LoadManifests(gomock.Any()).Return([]provider.Manifest{
+						provider.MakeManifest(provider.ResourceKey{
+							APIVersion: "apps/v1",
+							Kind:       provider.KindDeployment,
+							Name:       "primary",
+						}, &unstructured.Unstructured{
+							Object: map[string]any{"spec": map[string]any{}},
+						}),
+					}, nil)
+					return p
+				}(),
+				applierGetter: &applierGroup{
+					defaultApplier: func() provider.Applier {
+						return kubernetestest.NewMockApplier(ctrl)
+					}(),
+				},
+				appCfg: &config.KubernetesApplicationSpec{
+					TrafficRouting: &config.KubernetesTrafficRouting{
+						Method: config.KubernetesTrafficRoutingMethodIstio,
+					},
+				},
+				commit: "target-commit",
 			},
 		},
 	}
