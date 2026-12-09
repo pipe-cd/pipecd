@@ -88,6 +88,11 @@ func (m *AnalysisMetrics) Validate() error {
 	if m.Deviation != AnalysisDeviationEither && m.Deviation != AnalysisDeviationHigh && m.Deviation != AnalysisDeviationLow {
 		return fmt.Errorf("\"deviation\" have to be one of %s, %s or %s", AnalysisDeviationEither, AnalysisDeviationHigh, AnalysisDeviationLow)
 	}
+	if m.Strategy == AnalysisStrategyThreshold {
+		if err := m.Expected.Validate(); err != nil {
+			return fmt.Errorf("invalid \"expected\" for the THRESHOLD strategy: %w", err)
+		}
+	}
 	return nil
 }
 
