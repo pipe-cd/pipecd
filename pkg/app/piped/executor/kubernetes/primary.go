@@ -74,15 +74,17 @@ func (e *deployExecutor) ensurePrimaryRollout(ctx context.Context) model.StageSt
 			e.LogPersister.Errorf("Failed while finding traffic routing manifest: (%v)", err)
 			return model.StageStatus_STAGE_FAILURE
 		}
+		if len(trafficRoutingManifests) == 0 {
+			e.LogPersister.Errorf("Unable to find any traffic routing manifests")
+			return model.StageStatus_STAGE_FAILURE
+		}
 		// Then remove them from the list of primary manifests.
-		if len(trafficRoutingManifests) > 0 {
-			primaryManifests = make([]provider.Manifest, 0, len(manifests)-1)
-			for _, m := range manifests {
-				if m.Key == trafficRoutingManifests[0].Key {
-					continue
-				}
-				primaryManifests = append(primaryManifests, m)
+		primaryManifests = make([]provider.Manifest, 0, len(manifests)-1)
+		for _, m := range manifests {
+			if m.Key == trafficRoutingManifests[0].Key {
+				continue
 			}
+			primaryManifests = append(primaryManifests, m)
 		}
 
 	default:
