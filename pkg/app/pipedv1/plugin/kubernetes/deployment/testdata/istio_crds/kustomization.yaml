@@ -4,6 +4,6 @@ kind: Kustomization
 helmCharts:
   - name: base
     releaseName: istio-base
-    repo: https://istio-release.storage.googleapis.com/charts
+    repo: https://blob.istio.io/istio-release/charts
     version: 1.26.2
     includeCRDs: true
