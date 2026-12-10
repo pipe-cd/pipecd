@@ -17,10 +17,13 @@ package commandstore
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 
@@ -30,6 +33,7 @@ import (
 
 // mockAPIClient is a mock implementation of the apiClient interface
 type mockAPIClient struct {
+	mu                        sync.Mutex
 	reportCommandHandledCalls []*pipedservice.ReportCommandHandledRequest
 	reportCommandHandledError error
 }
@@ -39,15 +43,23 @@ func (m *mockAPIClient) ListUnhandledCommands(ctx context.Context, in *pipedserv
 }
 
 func (m *mockAPIClient) ReportCommandHandled(ctx context.Context, in *pipedservice.ReportCommandHandledRequest, opts ...grpc.CallOption) (*pipedservice.ReportCommandHandledResponse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.reportCommandHandledCalls = append(m.reportCommandHandledCalls, in)
 	return &pipedservice.ReportCommandHandledResponse{}, m.reportCommandHandledError
 }
 
 func (m *mockAPIClient) getReportCommandHandledCalls() []*pipedservice.ReportCommandHandledRequest {
-	return m.reportCommandHandledCalls
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*pipedservice.ReportCommandHandledRequest, len(m.reportCommandHandledCalls))
+	copy(out, m.reportCommandHandledCalls)
+	return out
 }
 
 func (m *mockAPIClient) setReportCommandHandledError(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.reportCommandHandledError = err
 }
 
@@ -314,5 +326,61 @@ func TestReportStageCommandsHandled(t *testing.T) {
 				assert.Empty(t, commands, "Commands should be cleared after successful reporting")
 			}
 		})
+	}
+}
+
+func TestReportStageCommandsHandledConcurrent(t *testing.T) {
+	t.Parallel()
+
+	const numStages = 10
+	stageMap := make(map[string][]*model.Command, numStages)
+	for i := range numStages {
+		stageID := fmt.Sprintf("stage-%d", i)
+		stageMap[stageID] = []*model.Command{
+			{
+				Id:           fmt.Sprintf("command-%d", i),
+				DeploymentId: "deployment-1",
+				StageId:      stageID,
+				Type:         model.Command_APPROVE_STAGE,
+			},
+		}
+	}
+
+	s := &store{
+		apiClient: &mockAPIClient{},
+		stageCommands: stageCommandsMap{
+			"deployment-1": stageMap,
+		},
+		handledCommands: make(map[string]time.Time),
+		logger:          zap.NewNop(),
+	}
+
+	ctx := context.Background()
+	errCh := make(chan error, numStages)
+	var wg sync.WaitGroup
+
+	for i := range numStages {
+		stageID := fmt.Sprintf("stage-%d", i)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = s.ListStageCommands("deployment-1", stageID)
+		}()
+		go func() {
+			defer wg.Done()
+			if err := s.ReportStageCommandsHandled(ctx, "deployment-1", stageID); err != nil {
+				errCh <- err
+			}
+		}()
+	}
+
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		require.NoError(t, err)
+	}
+	for i := range numStages {
+		assert.Empty(t, s.ListStageCommands("deployment-1", fmt.Sprintf("stage-%d", i)))
 	}
 }
