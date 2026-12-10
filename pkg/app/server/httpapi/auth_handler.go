@@ -138,6 +138,11 @@ func (h *authHandler) handleError(w http.ResponseWriter, r *http.Request, respon
 	http.Redirect(w, r, rootPath, http.StatusSeeOther)
 }
 
+// setTokenCookie writes the auth token cookie, Secure unless --insecure-cookie is set.
+func (h *authHandler) setTokenCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, makeTokenCookie(value, h.secureCookie))
+}
+
 func makeTokenCookie(value string, secure bool) *http.Cookie {
 	return &http.Cookie{
 		Name:     jwt.SignedTokenKey,
