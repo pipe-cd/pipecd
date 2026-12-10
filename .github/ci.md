@@ -33,7 +33,10 @@ Below is a brief description of each GitHub Actions workflow under
 ---
 
 ### `lint.yaml`
-**What it does:** Runs linters and static analysis to enforce code quality.  
+**What it does:** Runs linters and static analysis to enforce code quality.
+The `docs` job checks changed Markdown files under `docs/content/` for
+accessibility (markdownlint) and style (Vale). Run it locally with
+`make lint/docs`.  
 **When it runs:** On pull requests and pushes to the default branch.
 
 ---
@@ -77,6 +80,18 @@ Below is a brief description of each GitHub Actions workflow under
 ### `stale.yaml`
 **What it does:** Marks and closes inactive issues and pull requests.  
 **When it runs:** On a scheduled basis.
+
+---
+
+### `first-time-contributor.yaml`
+**What it does:** Posts a welcome comment with helpful resources (contributing guide, DCO sign-off instructions, local check commands) for first-time contributors.  
+**When it runs:** When a pull request is opened by a user with no previous pull requests in the repository.
+
+---
+
+### `thank-you.yaml`
+**What it does:** Posts a thank-you comment to the pull request author, skipping bots and maintainers.  
+**When it runs:** When a pull request is merged.
 
 ---
 
@@ -140,11 +155,6 @@ Below is a brief description of each GitHub Actions workflow under
 
 ---
 
-### `code-butler.yaml`
-**What it does:** Runs automated code maintenance tasks.  
-**When it runs:** On a scheduled basis or when triggered by maintainers.
-
----
 ## Debugging CI Failures
 
 When a CI check fails:

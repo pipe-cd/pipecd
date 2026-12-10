@@ -122,9 +122,8 @@ func (p *Plugin) executeK8sMultiTrafficRoutingStagePodSelector(
 	}
 	results := make([]targetResult, len(targetConfigs))
 
-	eg, ctx := errgroup.WithContext(ctx)
+	var eg errgroup.Group
 	for i, tc := range targetConfigs {
-		i, tc := i, tc
 		eg.Go(func() error {
 			lp.Infof("Start updating traffic routing on target %s", tc.deployTarget.Name)
 			if err := p.podSelectorTrafficRouting(ctx, input, tc.deployTarget, tc.multiTarget, cfg, targetVariant); err != nil {
@@ -267,9 +266,8 @@ func (p *Plugin) executeK8sMultiTrafficRoutingStageIstio(
 	}
 	results := make([]targetResult, len(targetConfigs))
 
-	eg, ctx := errgroup.WithContext(ctx)
+	var eg errgroup.Group
 	for i, tc := range targetConfigs {
-		i, tc := i, tc
 		eg.Go(func() error {
 			lp.Infof("Start updating Istio traffic routing on target %s", tc.deployTarget.Name)
 			if err := p.istioTrafficRouting(ctx, input, tc.deployTarget, tc.multiTarget, cfg, int32(canaryPercent), int32(baselinePercent)); err != nil {
@@ -321,12 +319,15 @@ func (p *Plugin) istioTrafficRouting(
 		return fmt.Errorf("no kubernetes manifests found")
 	}
 
+	istioCfg := appCfg.TrafficRouting.Istio
+	if istioCfg == nil {
+		istioCfg = &kubeconfig.IstioTrafficRouting{}
+	}
+
 	// Determine which VirtualService to use: from Istio config or fall back to service reference.
-	var vsRef kubeconfig.K8sResourceReference
-	if appCfg.TrafficRouting != nil && appCfg.TrafficRouting.Istio != nil && appCfg.TrafficRouting.Istio.VirtualService.Name != "" {
-		vsRef = appCfg.TrafficRouting.Istio.VirtualService
-	} else {
-		vsRef = appCfg.Service
+	vsRef := appCfg.Service
+	if istioCfg.VirtualService.Name != "" {
+		vsRef = istioCfg.VirtualService
 	}
 
 	virtualServices, err := findIstioVirtualServiceManifests(manifests, vsRef)
@@ -342,8 +343,8 @@ func (p *Plugin) istioTrafficRouting(
 
 	vs, err := generateVirtualServiceManifest(
 		virtualServices[0],
-		appCfg.Service.Name,
-		appCfg.TrafficRouting.Istio.EditableRoutes,
+		cmp.Or(istioCfg.Host, appCfg.Service.Name),
+		istioCfg.EditableRoutes,
 		appCfg.VariantLabel,
 		canaryPercent,
 		baselinePercent,

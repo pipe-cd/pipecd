@@ -614,7 +614,7 @@ func annotateConfigHash(manifests []provider.Manifest) error {
 			}
 		}
 
-		// TODO: Anotate config hash into other workload kinds such as DaemonSet, StatefulSet...
+		// TODO: Annotate config hash into other workload kinds such as DaemonSet, StatefulSet...
 	}
 
 	return nil
@@ -634,7 +634,7 @@ func annotateConfigHashToDeployment(m provider.Manifest, managedConfigMaps, mana
 		return nil
 	}
 
-	cfgs := make([]provider.Manifest, 0, len(configMaps)+len(secrets))
+	cfgs := make([]provider.Manifest, 0, len(configMaps))
 	for _, cm := range configMaps {
 		m, ok := managedConfigMaps[cm]
 		if !ok {

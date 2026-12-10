@@ -1,13 +1,14 @@
 ---
 title: "Contribute to PipeCD Documentation"
 linkTitle: "Contribute to PipeCD Documentation"
+weight: 5
 description: >
   This page describes how to contribute to the PipeCD Documentation.
 ---
 
 Welcome! We are so happy you're interested in helping improve our documentation. Your contributions make the project better for everyone.
 
-This guide explains how you can contribute to the PipeCD Documentation, which resides on our official website, https://pipecd.dev.
+This guide explains how you can contribute to the PipeCD Documentation, which resides on our official website, [pipecd.dev](https://pipecd.dev).
 
 ## Where to find the docs
 

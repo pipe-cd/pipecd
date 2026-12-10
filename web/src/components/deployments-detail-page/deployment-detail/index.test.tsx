@@ -45,9 +45,9 @@ describe("DeploymentDetail", () => {
       trigger: {
         ...dummyTrigger,
         commit: {
-          ...dummyTrigger.commit!,
+          ...dummyTrigger.commit,
           hash: (undefined as unknown) as string,
-        },
+        } as NonNullable<typeof dummyTrigger.commit>,
       },
     };
 
@@ -96,7 +96,7 @@ describe("DeploymentDetail", () => {
       expect(cancelButton).toBeInTheDocument();
 
       await act(async () => {
-        userEvent.click(cancelButton);
+        await userEvent.click(cancelButton);
       });
 
       expect(deploymentsApi.cancelDeployment).toHaveBeenCalledWith({

@@ -160,7 +160,7 @@ func (p *plugin) FetchDefinedStages() []string {
 }
 func executeCommand(commands string, customEnv map[string]string, request sdk.ExecuteStageRequest[struct{}], lp sdk.StageLogPersister) sdk.StageStatus {
 	lp.Infof("Running commands...")
-	for _, v := range strings.Split(commands, "\n") {
+	for v := range strings.SplitSeq(commands, "\n") {
 		if v != "" {
 			lp.Infof("   %s", v)
 		}
@@ -182,7 +182,7 @@ func executeCommand(commands string, customEnv map[string]string, request sdk.Ex
 		lp.Errorf("failed to encode the stage config: %v", err)
 		return sdk.StageStatusFailure
 	}
-	envs := make([]string, 0, len(ciEnv)+len(customEnv))
+	envs := make([]string, 0, len(ciEnv))
 	for key, value := range ciEnv {
 		envs = append(envs, key+"="+value)
 	}

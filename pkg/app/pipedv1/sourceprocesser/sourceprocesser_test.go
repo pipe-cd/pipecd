@@ -89,7 +89,7 @@ func TestSourceProcessor(t *testing.T) {
 			},
 		},
 		{
-			name: "secret decryption combined attachement",
+			name: "secret decryption combined attachment",
 			fileData: map[string]string{
 				"config.yaml":   "{{ .encryptedSecrets.secret }}",
 				"resource.yaml": "echo {{ .attachment.config }}",
@@ -153,7 +153,6 @@ func TestSourceProcessor(t *testing.T) {
 	}
 
 	for _, tc := range testcases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			appDir, err := os.MkdirTemp(workspace, "app-dir")
 			require.NoError(t, err)

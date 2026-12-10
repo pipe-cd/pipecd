@@ -98,7 +98,7 @@ func TestGetProjectByIDOrReturnErrorError(t *testing.T) {
 	defer res.Body.Close()
 	data, _ := io.ReadAll(res.Body)
 
-	assert.Equal(t, "Unable to retrieve existing project (example error)\n", string(data))
+	assert.Equal(t, "Unable to retrieve existing project\n", string(data))
 }
 
 func TestRun(t *testing.T) {
@@ -179,7 +179,7 @@ func TestHandleResetPassword(t *testing.T) {
 		},
 		{
 			name:           "wrong-confirmation-id",
-			req:            buildHandleResetPasswordRequest("POST", id, fmt.Sprintf("%s mis match", id)),
+			req:            buildHandleResetPasswordRequest("POST", id, fmt.Sprintf("%s mismatch", id)),
 			expectedStatus: http.StatusOK,
 			expectedBody:   "Confirmation ID doesn&#39;t match",
 			extraMocks: func() {
@@ -232,13 +232,13 @@ func TestHandleResetPassword(t *testing.T) {
 func TestApplicationCountsTmpl(t *testing.T) {
 	testcases := []struct {
 		name        string
-		data        []map[string]interface{}
+		data        []map[string]any
 		expected    string
 		expectedErr error
 	}{
 		{
 			name: "ok",
-			data: []map[string]interface{}{
+			data: []map[string]any{
 				{
 					"Project": "one-count",
 					"Total":   5,
