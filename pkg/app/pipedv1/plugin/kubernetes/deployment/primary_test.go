@@ -15,6 +15,7 @@
 package deployment
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -25,6 +26,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
@@ -414,6 +416,168 @@ func TestPlugin_executeK8sPrimaryRolloutStage_withPrune(t *testing.T) {
 		assert.Error(t, err)
 		require.Truef(t, apierrors.IsNotFound(err), "expected error to be NotFound, but got %v", err)
 	})
+}
+
+func TestPlugin_executeK8sPrimaryRolloutStage_withIstioNoVirtualService(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	testRegistry := toolregistrytest.NewTestToolRegistry(t)
+	dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+
+	deploymentRes := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	serviceRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "services"}
+	configMapRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}
+
+	runningDir := filepath.Join("testdata", "primary_rollout_istio")
+	runningCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(runningDir, "app.pipecd.yaml"), "kubernetes")
+
+	runningInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:   "K8S_PRIMARY_ROLLOUT",
+			StageConfig: []byte(`{}`),
+			TargetDeploymentSource: sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+				ApplicationDirectory:      runningDir,
+				CommitHash:                "0123456789",
+				ApplicationConfig:         runningCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			Deployment: sdk.Deployment{
+				PipedID:       "piped-id",
+				ApplicationID: "app-id",
+			},
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+
+	plugin := &Plugin{}
+	deployTargets := []*sdk.DeployTarget[kubeConfigPkg.KubernetesDeployTargetConfig]{
+		{
+			Name:   "default",
+			Config: *dtConfig,
+		},
+	}
+
+	status := plugin.executeK8sPrimaryRolloutStage(ctx, runningInput, deployTargets)
+	require.Equal(t, sdk.StageStatusSuccess, status)
+
+	_, err := dynamicClient.Resource(deploymentRes).Namespace("default").Get(ctx, "traffic-test", metav1.GetOptions{})
+	require.NoError(t, err)
+	_, err = dynamicClient.Resource(serviceRes).Namespace("default").Get(ctx, "traffic-test", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	targetDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "app.pipecd.yaml"), []byte(`apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: primary-rollout-istio-test
+  plugins:
+    kubernetes:
+      input:
+        manifests:
+          - deployment.yaml
+          - service.yaml
+          - configmap.yaml
+        kubectlVersion: 1.32.2
+      service:
+        name: traffic-test
+      trafficRouting:
+        method: istio
+        istio:
+          virtualService:
+            name: traffic-test-vs-primary
+  pipeline:
+    stages:
+      - name: K8S_PRIMARY_ROLLOUT
+        with:
+          prune: true
+`), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "deployment.yaml"), []byte(`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-test
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: traffic-test
+  template:
+    metadata:
+      labels:
+        app: traffic-test
+        pipecd.dev/variant: primary
+    spec:
+      containers:
+      - name: traffic-test
+        image: nginx:1.25
+        ports:
+        - containerPort: 80
+`), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "service.yaml"), []byte(`apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-test
+spec:
+  selector:
+    app: traffic-test
+  ports:
+  - port: 80
+    targetPort: 80
+  type: ClusterIP
+`), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "configmap.yaml"), []byte(`apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traffic-test-cm
+data:
+  key: value
+`), 0600))
+
+	targetCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(targetDir, "app.pipecd.yaml"), "kubernetes")
+	targetInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:   "K8S_PRIMARY_ROLLOUT",
+			StageConfig: []byte(`{"prune":true}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+				ApplicationDirectory:      runningDir,
+				CommitHash:                "0123456789",
+				ApplicationConfig:         runningCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			TargetDeploymentSource: sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+				ApplicationDirectory:      targetDir,
+				CommitHash:                "0012345678",
+				ApplicationConfig:         targetCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			Deployment: sdk.Deployment{
+				PipedID:       "piped-id",
+				ApplicationID: "app-id",
+			},
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+
+	status = plugin.executeK8sPrimaryRolloutStage(ctx, targetInput, deployTargets)
+	assert.Equal(t, sdk.StageStatusFailure, status)
+
+	// Verify target manifests were not applied.
+	_, err = dynamicClient.Resource(configMapRes).Namespace("default").Get(ctx, "traffic-test-cm", metav1.GetOptions{})
+	require.Error(t, err)
+	assert.Truef(t, apierrors.IsNotFound(err), "expected ConfigMap not to be created, but got %v", err)
+
+	// Verify live primary resources were not deleted/pruned or updated.
+	liveDeploymentObj, err := dynamicClient.Resource(deploymentRes).Namespace("default").Get(ctx, "traffic-test", metav1.GetOptions{})
+	require.NoError(t, err)
+	var liveDeployment appsv1.Deployment
+	require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(liveDeploymentObj.Object, &liveDeployment))
+	require.Len(t, liveDeployment.Spec.Template.Spec.Containers, 1)
+	assert.Equal(t, "nginx:1.22", liveDeployment.Spec.Template.Spec.Containers[0].Image)
+
+	_, err = dynamicClient.Resource(serviceRes).Namespace("default").Get(ctx, "traffic-test", metav1.GetOptions{})
+	require.NoError(t, err)
 }
 
 func TestGeneratePrimaryManifests(t *testing.T) {
