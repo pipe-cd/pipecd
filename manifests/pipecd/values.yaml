@@ -194,12 +194,6 @@ prometheus:
   alertmanager:
     enabled: true
     useClusterRole: true
-  alertmanagerFiles:
-    alertmanager.yml:
-      # The root node of the routing tree.
-      route: {}
-      # A list of notification receivers.
-      receivers: []
   server:
     configMapOverrideName: prometheus-server
     retention: 7d
