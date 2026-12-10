@@ -328,8 +328,12 @@ func (s *scheduler) Run(ctx context.Context) error {
 		)
 
 		// Set timeout for stage execution. Default to 6h.
-		if stageCfg, ok := s.genericApplicationConfig.GetStage(ps.Index); ok {
-			timeout = time.After(stageCfg.Timeout.Duration())
+		// Quick sync stages are not configured in the pipeline. They only reuse the index of a pipeline stage,
+		// so the timeout of that pipeline stage must not be applied to them.
+		if !s.deployment.IsQuickSync() {
+			if stageCfg, ok := s.genericApplicationConfig.GetStage(ps.Index); ok {
+				timeout = time.After(stageCfg.Timeout.Duration())
+			}
 		}
 
 		go func() {
