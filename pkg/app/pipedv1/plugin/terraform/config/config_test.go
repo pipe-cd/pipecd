@@ -56,8 +56,8 @@ func TestDeployTargetConfig_UnmarshalJSON(t *testing.T) {
 			},
 		},
 		{
-			name:    "invalid json returns error",
-			input:   `{"vars":`,
+			name:    "invalid field type returns error",
+			input:   `{"vars": 123}`,
 			wantErr: true,
 		},
 	}
@@ -132,7 +132,7 @@ func TestApplicationConfigSpec_UnmarshalJSON(t *testing.T) {
 			},
 		},
 		{
-			name:    "invalid json returns error",
+			name:    "invalid field type returns error",
 			input:   `{"workspace": 123}`,
 			wantErr: true,
 		},
@@ -174,7 +174,7 @@ func TestTerraformPlanStageOptions_UnmarshalJSON(t *testing.T) {
 			want:  TerraformPlanStageOptions{ExitOnNoChanges: true},
 		},
 		{
-			name:    "invalid json returns error",
+			name:    "invalid field type returns error",
 			input:   `{"exitOnNoChanges": "yes"}`,
 			wantErr: true,
 		},
