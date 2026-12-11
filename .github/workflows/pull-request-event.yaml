@@ -1,0 +1,16 @@
+name: pull_request_event
+
+# This workflow does nothing by itself.
+# The labeler and first-time-contributor workflows run when it completes (workflow_run),
+# so that they can use a token with write permission without using pull_request_target.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Trigger the workflows that run after this one."
