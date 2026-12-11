@@ -58,6 +58,8 @@ For example, the following query finds the trace of one deployment:
 {resource.service.name="piped" && span.deployment-id="{DEPLOYMENT_ID}"}
 ```
 
+You can copy the deployment ID from the `Deployment ID` row on the deployment details page of the web UI.
+
 The piped agent builds the trace ID from the deployment ID, so one deployment always has exactly one trace.
 
 ## What a trace contains
@@ -90,6 +92,8 @@ Each span has the following attributes:
 | `application-id` | The ID of the application. |
 | `deployment-id` | The ID of the deployment. |
 | `stage-id` | The ID of the stage. Only on the spans of stages. |
+| `kind` | The kind of the application, for example `KUBERNETES`. Only with piped v0. |
+| `labels` | The labels of the deployment. Only with pipedv1. |
 
 All spans also have the following resource attributes:
 
