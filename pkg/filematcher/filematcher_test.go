@@ -327,3 +327,28 @@ func TestMatch(t *testing.T) {
 		assert.Equal(t, tt.err, err)
 	}
 }
+
+func TestEscapedLiteralCharacters(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip("Windows treats backslashes as path separators")
+	}
+	tests := []struct {
+		pattern, file string
+		want          bool
+	}{
+		{`apps/\deploy.yaml`, "apps/deploy.yaml", true},
+		{`apps/\deploy.yaml`, "apps/1eploy.yaml", false},
+		{`apps/\test.yaml`, "apps/test.yaml", true},
+		{`apps/\test.yaml`, "apps/\test.yaml", false},
+		{`apps/\1.yaml`, "apps/1.yaml", true},
+		{`apps/[a\-z].yaml`, "apps/-.yaml", true},
+		{`apps/[a\-z].yaml`, "apps/m.yaml", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.pattern+"/"+tt.file, func(t *testing.T) {
+			matcher, err := NewPatternMatcher([]string{tt.pattern})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, matcher.Matches(tt.file))
+		})
+	}
+}
