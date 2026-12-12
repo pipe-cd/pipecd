@@ -778,3 +778,62 @@ spec:
 		})
 	}
 }
+
+func TestGeneratePrimaryManifestsUsesConfiguredWorkloads(t *testing.T) {
+	t.Parallel()
+
+	const variantLabel = "pipecd.dev/variant"
+	manifests, err := provider.ParseManifests(`
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helper
+spec:
+  selector:
+    matchLabels:
+      app: helper
+  template:
+    metadata:
+      labels:
+        app: helper
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: primary
+spec:
+  selector:
+    matchLabels:
+      app: primary
+  template:
+    metadata:
+      labels:
+        app: primary
+`)
+	require.NoError(t, err)
+
+	appCfg := &kubeConfigPkg.KubernetesApplicationSpec{
+		Workloads: []kubeConfigPkg.K8sResourceReference{
+			{Kind: "StatefulSet", Name: "primary"},
+		},
+	}
+	got, err := generatePrimaryManifests(appCfg, manifests, kubeConfigPkg.K8sPrimaryRolloutStageOptions{
+		AddVariantLabelToSelector: true,
+	}, variantLabel, "primary")
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+
+	for _, path := range [][]string{
+		{"spec", "selector", "matchLabels", variantLabel},
+		{"spec", "template", "metadata", "labels", variantLabel},
+	} {
+		value, found, err := got[0].NestedString(path...)
+		require.NoError(t, err)
+		assert.False(t, found, "excluded Deployment gained variant label at %v: %q", path, value)
+
+		value, found, err = got[1].NestedString(path...)
+		require.NoError(t, err)
+		assert.True(t, found, "configured StatefulSet lacks variant label at %v", path)
+		assert.Equal(t, "primary", value)
+	}
+}
