@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	analysisconfig "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/analysis/config"
 )
@@ -117,4 +118,75 @@ func TestProviderRunExpectedResponseExceedsLimit(t *testing.T) {
 
 	assert.False(t, ok)
 	assert.EqualError(t, err, "expected response exceeds maximum size of 1048576 bytes")
+}
+
+func TestProviderRunSendsHeaders(t *testing.T) {
+	t.Parallel()
+
+	type received struct {
+		host   string
+		values []string
+	}
+
+	tests := []struct {
+		name       string
+		headers    []analysisconfig.AnalysisHTTPHeader
+		wantHost   string
+		wantValues []string
+	}{
+		{
+			name: "every value of a repeated header is sent",
+			headers: []analysisconfig.AnalysisHTTPHeader{
+				{Key: "X-Custom", Value: "first"},
+				{Key: "X-Custom", Value: "second"},
+			},
+			wantValues: []string{"first", "second"},
+		},
+		{
+			name: "a Host header overrides the host of the URL",
+			headers: []analysisconfig.AnalysisHTTPHeader{
+				{Key: "Host", Value: "app.example.com"},
+				{Key: "X-Custom", Value: "value"},
+			},
+			wantHost:   "app.example.com",
+			wantValues: []string{"value"},
+		},
+		{
+			name: "the Host header name is case-insensitive",
+			headers: []analysisconfig.AnalysisHTTPHeader{
+				{Key: "host", Value: "app.example.com"},
+			},
+			wantHost: "app.example.com",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ch := make(chan received, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ch <- received{host: r.Host, values: r.Header.Values("X-Custom")}
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(server.Close)
+
+			ok, _, err := NewProvider(0).Run(context.Background(), &analysisconfig.AnalysisHTTP{
+				URL:          server.URL,
+				Method:       http.MethodGet,
+				Headers:      tt.headers,
+				ExpectedCode: http.StatusOK,
+			})
+			require.NoError(t, err)
+			assert.True(t, ok)
+
+			got := <-ch
+			wantHost := tt.wantHost
+			if wantHost == "" {
+				wantHost = server.Listener.Addr().String()
+			}
+			assert.Equal(t, wantHost, got.host)
+			assert.Equal(t, tt.wantValues, got.values)
+		})
+	}
 }
