@@ -47,7 +47,7 @@ describe("EditRoleDialog", () => {
       )
     );
 
-    screen.getByRole("button", { name: /edit/i }).click();
+    await userEvent.click(screen.getByRole("button", { name: /edit/i }));
 
     await waitFor(() => {
       expect(mockOnUpdate).toHaveBeenCalledWith({

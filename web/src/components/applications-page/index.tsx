@@ -62,7 +62,9 @@ export const ApplicationIndexPage: FC = () => {
       : 1;
 
   const updateURL = useCallback(
-    (options: Record<string, string | number | boolean | undefined>) => {
+    (
+      options: Record<string, string | string[] | number | boolean | undefined>
+    ) => {
       navigate(
         `${PAGE_PATH_APPLICATIONS}?${stringifySearchParams(
           { ...options },
@@ -75,7 +77,7 @@ export const ApplicationIndexPage: FC = () => {
   );
 
   const handleFilterChange = useCallback(
-    (options) => {
+    (options: ApplicationsFilterOptions) => {
       updateURL({ ...options, page: 1 });
     },
     [updateURL]
