@@ -105,6 +105,138 @@ func TestApplicationConfig_HasStage(t *testing.T) {
 	}
 }
 
+func TestApplicationConfig_DriftDetectionIgnoreFields(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		appConfig *ApplicationConfig[any]
+		want      []string
+	}{
+		{
+			name: "ignoreFields is set",
+			appConfig: &ApplicationConfig[any]{
+				commonSpec: &config.GenericApplicationSpec{
+					DriftDetection: &config.DriftDetection{
+						IgnoreFields: []string{
+							"apps/v1:Deployment:default:simple#spec.replicas",
+							"v1:ConfigMap:default:simple#data.key",
+						},
+					},
+				},
+			},
+			want: []string{
+				"apps/v1:Deployment:default:simple#spec.replicas",
+				"v1:ConfigMap:default:simple#data.key",
+			},
+		},
+		{
+			name: "driftDetection is missing",
+			appConfig: &ApplicationConfig[any]{
+				commonSpec: &config.GenericApplicationSpec{},
+			},
+			want: nil,
+		},
+		{
+			name: "ignoreFields is empty",
+			appConfig: &ApplicationConfig[any]{
+				commonSpec: &config.GenericApplicationSpec{
+					DriftDetection: &config.DriftDetection{
+						IgnoreFields: []string{},
+					},
+				},
+			},
+			want: []string{},
+		},
+		{
+			name: "ignoreFields is not set",
+			appConfig: &ApplicationConfig[any]{
+				commonSpec: &config.GenericApplicationSpec{
+					DriftDetection: &config.DriftDetection{},
+				},
+			},
+			want: nil,
+		},
+		{
+			name:      "common spec is nil",
+			appConfig: &ApplicationConfig[any]{},
+			want:      nil,
+		},
+		{
+			name:      "application config is nil",
+			appConfig: nil,
+			want:      nil,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := c.appConfig.DriftDetectionIgnoreFields()
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+func TestApplicationConfig_DriftDetectionIgnoreFields_decodedFromYAML(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		data string
+		want []string
+	}{
+		{
+			name: "ignoreFields is set",
+			data: `
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: test
+  driftDetection:
+    ignoreFields:
+      - apps/v1:Deployment:default:simple#spec.replicas
+`,
+			want: []string{"apps/v1:Deployment:default:simple#spec.replicas"},
+		},
+		{
+			name: "driftDetection is missing",
+			data: `
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: test
+`,
+			want: nil,
+		},
+		{
+			name: "ignoreFields is empty",
+			data: `
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: test
+  driftDetection:
+    ignoreFields: []
+`,
+			want: []string{},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := config.DecodeYAML[*ApplicationConfig[any]]([]byte(c.data))
+			assert.NoError(t, err)
+			if assert.NotNil(t, cfg) && assert.NotNil(t, cfg.Spec) {
+				assert.Equal(t, c.want, cfg.Spec.DriftDetectionIgnoreFields())
+			}
+		})
+	}
+}
+
 type testPluginSpec struct {
 	Name  string `json:"name"`
 	Value int    `json:"value"`
