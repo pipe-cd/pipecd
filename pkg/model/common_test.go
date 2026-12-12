@@ -56,7 +56,7 @@ func TestApplicationGitPathValidate(t *testing.T) {
 				Repo: &ApplicationGitRepository{
 					Id: "id",
 				},
-				Path: "kuberntes/simple",
+				Path: "kubernetes/simple",
 			},
 		},
 	}
@@ -193,5 +193,29 @@ func TestSyncStrategyFromString(t *testing.T) {
 }
 
 func TestSyncStrategyStrings(t *testing.T) {
-	assert.ElementsMatch(t, []string{"AUTO", "QUICK_SYNC", "PIPELINE"}, SyncStrategyStrings())
+	// The order must be stable because the result is shown in pipectl help texts.
+	for range 10 {
+		assert.Equal(t, []string{"AUTO", "QUICK_SYNC", "PIPELINE"}, SyncStrategyStrings())
+	}
+}
+
+func TestApplicationKindStrings(t *testing.T) {
+	for range 10 {
+		assert.Equal(t, []string{"KUBERNETES", "TERRAFORM", "LAMBDA", "CLOUDRUN", "ECS"}, ApplicationKindStrings())
+	}
+}
+
+func TestDeploymentStatusStrings(t *testing.T) {
+	want := []string{
+		"DEPLOYMENT_PENDING",
+		"DEPLOYMENT_PLANNED",
+		"DEPLOYMENT_RUNNING",
+		"DEPLOYMENT_ROLLING_BACK",
+		"DEPLOYMENT_SUCCESS",
+		"DEPLOYMENT_FAILURE",
+		"DEPLOYMENT_CANCELLED",
+	}
+	for range 10 {
+		assert.Equal(t, want, DeploymentStatusStrings())
+	}
 }
