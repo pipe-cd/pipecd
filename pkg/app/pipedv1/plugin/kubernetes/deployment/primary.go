@@ -87,16 +87,18 @@ func (p *Plugin) executeK8sPrimaryRolloutStage(ctx context.Context, input *sdk.E
 			lp.Errorf("Failed while finding traffic routing manifest: (%v)", err)
 			return sdk.StageStatusFailure
 		}
+		if len(trafficRoutingManifests) == 0 {
+			lp.Error("Unable to find any VirtualService manifest")
+			return sdk.StageStatusFailure
+		}
 		// Then remove them from the list of primary manifests.
 		// Prior the first one if there are some virtual services.
-		if len(trafficRoutingManifests) > 0 {
-			primaryManifests = make([]provider.Manifest, 0, len(manifests)-1)
-			for _, m := range manifests {
-				if m.Key() == trafficRoutingManifests[0].Key() {
-					continue
-				}
-				primaryManifests = append(primaryManifests, m)
+		primaryManifests = make([]provider.Manifest, 0, len(manifests)-1)
+		for _, m := range manifests {
+			if m.Key() == trafficRoutingManifests[0].Key() {
+				continue
 			}
+			primaryManifests = append(primaryManifests, m)
 		}
 	default:
 		lp.Errorf("Traffic routing method %v is not supported", routingMethod)
