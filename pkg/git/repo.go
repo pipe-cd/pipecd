@@ -272,19 +272,21 @@ func (r *repo) GetCommitForRev(ctx context.Context, rev string) (Commit, error) 
 }
 
 // ChangedFiles returns a list of files those were touched between two commits.
+// Paths are returned exactly as stored in git (no quoting or escaping).
 func (r *repo) ChangedFiles(ctx context.Context, from, to string) ([]string, error) {
-	out, err := r.runGitCommand(ctx, "diff", "--name-only", from, to)
+	// Use -z so git separates paths with NUL and never quotes/escapes them.
+	out, err := r.runGitCommand(ctx, "diff", "--name-only", "-z", from, to)
 	if err != nil {
 		return nil, formatCommandError(err, out)
 	}
 
 	var (
-		lines = strings.Split(string(out), "\n")
-		files = make([]string, 0, len(lines))
+		parts = strings.Split(string(out), "\x00")
+		files = make([]string, 0, len(parts))
 	)
-	// The result may include some empty lines
-	// so we need to remove all of them.
-	for _, f := range lines {
+	// With -z every path is NUL-terminated, so the split leaves an
+	// empty trailing element. Drop all empty entries.
+	for _, f := range parts {
 		if f != "" {
 			files = append(files, f)
 		}
