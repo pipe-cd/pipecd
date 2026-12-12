@@ -18,7 +18,9 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
+	unit "github.com/pipe-cd/piped-plugin-sdk-go/unit"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
 
@@ -414,4 +416,27 @@ func Test_metricsAnalyzer_renderQuery(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func Test_metricsAnalyzer_run_invalidThresholdRange(t *testing.T) {
+	t.Parallel()
+
+	a := &metricsAnalyzer{
+		id: "id",
+		cfg: config.AnalysisMetrics{
+			Strategy: config.AnalysisStrategyThreshold,
+			Provider: "provider",
+			Query:    "query",
+			Interval: unit.Duration(time.Hour),
+			Expected: config.AnalysisExpected{Min: floatToPointer(10), Max: floatToPointer(5)},
+		},
+		provider:     &fakeMetricsProvider{},
+		logPersister: &fakeLogPersister{},
+	}
+	// The context is already done, so without the up-front check run returns nil.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := a.run(ctx)
+	assert.Error(t, err)
 }
