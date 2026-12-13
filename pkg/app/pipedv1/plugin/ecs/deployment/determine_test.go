@@ -142,6 +142,25 @@ func TestDetermineStrategy(t *testing.T) {
 			},
 		},
 		{
+			name: "image tag added and removed -> PipelineSync",
+			running: types.TaskDefinition{
+				ContainerDefinitions: []types.ContainerDefinition{
+					{Name: aws.String("app"), Image: aws.String("nginx")},
+					{Name: aws.String("sidecar"), Image: aws.String("redis:7")},
+				},
+			},
+			target: types.TaskDefinition{
+				ContainerDefinitions: []types.ContainerDefinition{
+					{Name: aws.String("app"), Image: aws.String("nginx:1.25")},
+					{Name: aws.String("sidecar"), Image: aws.String("redis")},
+				},
+			},
+			want: &sdk.DetermineStrategyResponse{
+				Strategy: sdk.SyncStrategyPipelineSync,
+				Summary:  "Sync progressively because of updating image nginx to nginx:1.25, image redis:7 to redis",
+			},
+		},
+		{
 			name: "image replaced with different name -> PipelineSync",
 			running: types.TaskDefinition{
 				ContainerDefinitions: []types.ContainerDefinition{
