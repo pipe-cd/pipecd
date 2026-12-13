@@ -18,7 +18,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"strings"
 
 	"go.uber.org/zap"
@@ -230,12 +229,15 @@ func (e *rollbackExecutor) ensureScriptRunRollback(ctx context.Context) model.St
 		envs = append(envs, key+"="+value)
 	}
 
-	cmd := exec.Command("/bin/sh", "-l", "-c", onRollback)
+	cmd := executor.NewScriptCommand(ctx, onRollback, e.LogPersister)
 	cmd.Dir = e.appDir
 	cmd.Env = append(os.Environ(), envs...)
 	cmd.Stdout = e.LogPersister
 	cmd.Stderr = e.LogPersister
-	if err := cmd.Run(); err != nil {
+	if err := executor.RunScript(cmd, e.LogPersister); err != nil {
+		if executor.ScriptLeftProcessHoldingOutput(err) {
+			e.LogPersister.Error("The script exited but a process it started was still holding its output")
+		}
 		return model.StageStatus_STAGE_FAILURE
 	}
 	return model.StageStatus_STAGE_SUCCESS

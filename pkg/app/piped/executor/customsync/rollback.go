@@ -17,7 +17,6 @@ package customsync
 import (
 	"context"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/pipe-cd/pipecd/pkg/app/piped/executor"
@@ -75,10 +74,10 @@ func (e *rollbackExecutor) ensureRollback(ctx context.Context) model.StageStatus
 	}
 	e.LogPersister.Infof("Start rollback for custom sync")
 
-	return e.executeCommand(runningDS.GenericApplicationConfig.Pipeline.Stages[0])
+	return e.executeCommand(ctx, runningDS.GenericApplicationConfig.Pipeline.Stages[0])
 }
 
-func (e *rollbackExecutor) executeCommand(config config.PipelineStage) model.StageStatus {
+func (e *rollbackExecutor) executeCommand(ctx context.Context, config config.PipelineStage) model.StageStatus {
 	opts := config.CustomSyncOptions
 
 	e.LogPersister.Infof("Running commands...")
@@ -93,12 +92,15 @@ func (e *rollbackExecutor) executeCommand(config config.PipelineStage) model.Sta
 		envs = append(envs, key+"="+value)
 	}
 
-	cmd := exec.Command("/bin/sh", "-l", "-c", opts.Run)
+	cmd := executor.NewScriptCommand(ctx, opts.Run, e.LogPersister)
 	cmd.Dir = e.appDir
 	cmd.Env = append(os.Environ(), envs...)
 	cmd.Stdout = e.LogPersister
 	cmd.Stderr = e.LogPersister
-	if err := cmd.Run(); err != nil {
+	if err := executor.RunScript(cmd, e.LogPersister); err != nil {
+		if executor.ScriptLeftProcessHoldingOutput(err) {
+			e.LogPersister.Error("The script exited but a process it started was still holding its output")
+		}
 		return model.StageStatus_STAGE_FAILURE
 	}
 	return model.StageStatus_STAGE_SUCCESS
