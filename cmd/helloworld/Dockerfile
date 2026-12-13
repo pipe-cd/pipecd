@@ -13,7 +13,7 @@ COPY . ./
 
 RUN make build/go MOD=helloworld BUILD_OS=${TARGETOS} BUILD_ARCH=${TARGETARCH}
 
-FROM alpine:3.24.3
+FROM alpine:3.25.0
 
 COPY --from=builder /app/.artifacts/helloworld /usr/local/bin/helloworld
 
