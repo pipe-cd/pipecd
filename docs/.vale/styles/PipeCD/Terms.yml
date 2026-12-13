@@ -1,0 +1,8 @@
+extends: substitution
+message: "Prefer '%s' over '%s'. See the Documentation Style Guide terminology table."
+level: warning
+ignorecase: true
+swap:
+  plug-in: plugin
+  plug-ins: plugins
+  controlplane: control plane

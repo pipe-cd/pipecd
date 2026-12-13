@@ -18,6 +18,7 @@ import { PAGE_PATH_APPLICATIONS } from "~/constants/path";
 import { UI_TEXT_NOT_AVAILABLE_TEXT } from "~/constants/ui-text";
 import { AppSyncStatus } from "~/components/app-sync-status";
 import { Application } from "~/types/applications";
+import { shortenVersion } from "~/utils/shorten-version";
 
 enum PipedVersion {
   V0 = "v0",
@@ -180,11 +181,8 @@ export const ApplicationListItem: FC<ApplicationListItemProps> = memo(
                             target="_blank"
                             rel="noreferrer"
                           >
-                            {/* Trim first 7 characters like commit hash in case it is too long */}
-                            {v.name}:
-                            {v.version.length > 7
-                              ? `${v.version.slice(0, 7)}...`
-                              : v.version}
+                            {/* Shorten long versions: digests keep their algorithm, others are cut to 7 characters like a commit hash */}
+                            {v.name}:{shortenVersion(v.version)}
                             <OpenInNewIcon
                               sx={{
                                 fontSize: 16,
