@@ -328,8 +328,12 @@ func (s *scheduler) Run(ctx context.Context) error {
 		)
 
 		// Set timeout for stage execution. Default to 6h.
-		if stageCfg, ok := s.genericApplicationConfig.GetStage(ps.Index); ok {
-			timeout = time.After(stageCfg.Timeout.Duration())
+		// Quick sync stages are not configured in the pipeline. They only reuse the index of a pipeline stage,
+		// so the timeout of that pipeline stage must not be applied to them.
+		if !s.deployment.IsQuickSync() {
+			if stageCfg, ok := s.genericApplicationConfig.GetStage(ps.Index); ok {
+				timeout = time.After(stageCfg.Timeout.Duration())
+			}
 		}
 
 		go func() {
@@ -446,7 +450,7 @@ func (s *scheduler) Run(ctx context.Context) error {
 			break
 		}
 
-		s.logger.Info("stop scheduler because of temination signal", zap.String("stage-id", ps.Id))
+		s.logger.Info("stop scheduler because of termination signal", zap.String("stage-id", ps.Id))
 		return nil
 	}
 
@@ -732,7 +736,7 @@ func (s *scheduler) reportStageStatus(ctx context.Context, stageID string, statu
 	// Update stage status at local.
 	s.stageStatuses[stageID] = status
 
-	_, err := retry.Do(ctx, func() (interface{}, error) {
+	_, err := retry.Do(ctx, func() (any, error) {
 		_, err := s.apiClient.ReportStageStatusChanged(ctx, req)
 		if err != nil {
 			return nil, fmt.Errorf("failed to report stage status to control-plane: %v", err)
@@ -756,7 +760,7 @@ func (s *scheduler) reportDeploymentStatusChanged(ctx context.Context, status mo
 	)
 
 	// Update deployment status on remote.
-	_, err := retry.Do(ctx, func() (interface{}, error) {
+	_, err := retry.Do(ctx, func() (any, error) {
 		_, err := s.apiClient.ReportDeploymentStatusChanged(ctx, req)
 		if err != nil {
 			return nil, fmt.Errorf("failed to report deployment status to control-plane: %v", err)
@@ -832,7 +836,7 @@ func (s *scheduler) reportDeploymentCompleted(ctx context.Context, status model.
 	}()
 
 	// Update deployment status on remote.
-	_, err := retry.Do(ctx, func() (interface{}, error) {
+	_, err := retry.Do(ctx, func() (any, error) {
 		_, err := s.apiClient.ReportDeploymentCompleted(ctx, req)
 		if err != nil {
 			return nil, fmt.Errorf("failed to report deployment status to control-plane: %v", err)
@@ -876,7 +880,7 @@ func (s *scheduler) reportMostRecentlySuccessfulDeployment(ctx context.Context) 
 		retry = pipedservice.NewRetry(10)
 	)
 
-	_, err := retry.Do(ctx, func() (interface{}, error) {
+	_, err := retry.Do(ctx, func() (any, error) {
 		_, err := s.apiClient.ReportApplicationMostRecentDeployment(ctx, req)
 		if err != nil {
 			return nil, fmt.Errorf("failed to report most recent successful deployment: %v", err)
@@ -887,7 +891,7 @@ func (s *scheduler) reportMostRecentlySuccessfulDeployment(ctx context.Context) 
 	return err
 }
 
-// notifyStageStartEvent sends notification evnet STAGE_STARTED
+// notifyStageStartEvent sends notification event STAGE_STARTED
 func (s *scheduler) notifyStageStartEvent(stage *model.PipelineStage) {
 	s.notifier.Notify(model.NotificationEvent{
 		Type: model.NotificationEventType_EVENT_STAGE_STARTED,

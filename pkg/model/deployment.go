@@ -113,11 +113,7 @@ func DeploymentStatusesFromStrings(statuses []string) ([]DeploymentStatus, error
 
 // DeploymentStatusStrings returns a list of available deployment statuses in string.
 func DeploymentStatusStrings() []string {
-	out := make([]string, 0, len(DeploymentStatus_value))
-	for s := range DeploymentStatus_value {
-		out = append(out, s)
-	}
-	return out
+	return enumNames(DeploymentStatus_name)
 }
 
 // IsQuickSync returns whether this deployment is triggered by quick sync.

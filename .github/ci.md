@@ -33,7 +33,10 @@ Below is a brief description of each GitHub Actions workflow under
 ---
 
 ### `lint.yaml`
-**What it does:** Runs linters and static analysis to enforce code quality.  
+**What it does:** Runs linters and static analysis to enforce code quality.
+The `docs` job checks changed Markdown files under `docs/content/` for
+accessibility (markdownlint) and style (Vale). Run it locally with
+`make lint/docs`.  
 **When it runs:** On pull requests and pushes to the default branch.
 
 ---
@@ -68,9 +71,15 @@ Below is a brief description of each GitHub Actions workflow under
 
 ---
 
+### `pull-request-event.yaml`
+**What it does:** Nothing by itself. It only exists so that `labeler.yaml` and `first-time-contributor.yaml` can run after it with a token that has write permission, without using `pull_request_target`.  
+**When it runs:** When a pull request is opened, reopened or updated.
+
+---
+
 ### `labeler.yaml`
 **What it does:** Automatically applies labels to pull requests based on changed files.  
-**When it runs:** When a pull request is opened or updated.
+**When it runs:** After `pull-request-event.yaml` completes, so when a pull request is opened or updated.
 
 ---
 
@@ -82,13 +91,13 @@ Below is a brief description of each GitHub Actions workflow under
 
 ### `first-time-contributor.yaml`
 **What it does:** Posts a welcome comment with helpful resources (contributing guide, DCO sign-off instructions, local check commands) for first-time contributors.  
-**When it runs:** When a pull request is opened by a user with no previous pull requests in the repository.
+**When it runs:** After `pull-request-event.yaml` completes, for a pull request of a user with no previous pull requests in the repository.
 
 ---
 
 ### `thank-you.yaml`
 **What it does:** Posts a thank-you comment to the pull request author, skipping bots and maintainers.  
-**When it runs:** When a pull request is merged.
+**When it runs:** When a commit is pushed to `master`, for the merged pull request of that commit.
 
 ---
 
@@ -152,11 +161,6 @@ Below is a brief description of each GitHub Actions workflow under
 
 ---
 
-### `code-butler.yaml`
-**What it does:** Runs automated code maintenance tasks.  
-**When it runs:** On a scheduled basis or when triggered by maintainers.
-
----
 ## Debugging CI Failures
 
 When a CI check fails:

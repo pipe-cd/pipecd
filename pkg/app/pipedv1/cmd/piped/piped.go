@@ -704,7 +704,7 @@ func (p *piped) runPlugins(ctx context.Context, pluginsCfg []config.PipedPlugin,
 	plugins := make([]*lifecycle.Command, 0, len(pluginsCfg))
 	for _, pCfg := range pluginsCfg {
 		// Download plugin binary to piped's pluginsDir.
-		pPath, err := lifecycle.DownloadBinary(pCfg.URL, p.pluginsDir, pCfg.Name, p.forcePluginRedownload, logger)
+		pPath, err := lifecycle.DownloadBinary(ctx, pCfg.URL, p.pluginsDir, pCfg.Name, p.forcePluginRedownload, logger)
 		if err != nil {
 			return nil, fmt.Errorf("failed to download plugin %s: %w", pCfg.Name, err)
 		}
@@ -819,7 +819,7 @@ func (p *piped) sendPipedMeta(ctx context.Context, client pipedservice.Client, c
 	}
 
 	retry := pipedservice.NewRetry(5)
-	_, err = retry.Do(ctx, func() (interface{}, error) {
+	_, err = retry.Do(ctx, func() (any, error) {
 		if res, err := client.ReportPipedMeta(ctx, req); err == nil {
 			cfg.Name = res.Name
 			if cfg.WebAddress == "" {
