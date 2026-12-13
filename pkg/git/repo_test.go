@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,6 +78,61 @@ func TestChangedFiles(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, expectedChangedFiles, changedFiles)
+}
+
+func TestChangedFilesSpecialCharacters(t *testing.T) {
+	t.Parallel()
+
+	apps := []string{
+		"café",
+		"アプリ",
+		"plain",
+		"with space",
+	}
+	// Characters that git quotes even with core.quotePath=false.
+	// They are not allowed in Windows file names.
+	if runtime.GOOS != "windows" {
+		apps = append(apps, `quo"te`, "new\nline")
+	}
+
+	dir := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+
+	run("init")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "test")
+	// Make the test independent of the developer's global git config.
+	run("config", "core.quotePath", "true")
+
+	write := func(content string) {
+		for _, a := range apps {
+			p := filepath.Join(dir, "apps", a, "deploy.yaml")
+			require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+			require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+		}
+	}
+
+	write("a")
+	run("add", ".")
+	run("commit", "-m", "base")
+	write("b")
+	run("commit", "-am", "change")
+
+	r := &repo{dir: dir, gitPath: "git"}
+	got, err := r.ChangedFiles(context.Background(), "HEAD~1", "HEAD")
+	require.NoError(t, err)
+
+	want := make([]string, 0, len(apps))
+	for _, a := range apps {
+		// git always reports paths with forward slashes.
+		want = append(want, "apps/"+a+"/deploy.yaml")
+	}
+	assert.ElementsMatch(t, want, got)
 }
 
 func TestAddCommit(t *testing.T) {

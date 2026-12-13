@@ -296,7 +296,7 @@ Allows setting per-cluster manifest overrides within a single deployment input.
 | path | string | Path to the local chart directory (relative to the app directory). | No |
 | gitRemote | string | Git remote URL of the chart repository. | No |
 | ref | string | Commit SHA or tag for the remote git chart. | No |
-| repository | string | Name of an added Helm chart repository. | No |
+| repository | string | Name of an added Helm chart repository, or an OCI reference such as `oci://registry.example.com/charts`. | No |
 | name | string | Name of the chart in the repository. | No |
 | version | string | Version of the chart. | No |
 
@@ -332,7 +332,7 @@ Allows setting per-cluster manifest overrides within a single deployment input.
 | Field | Type | Description | Required |
 |-|-|-|-|
 | editableRoutes | []string | Routes in the VirtualService that can be modified. Empty means all routes. | No |
-| host | string | The service host. | No |
+| host | string | The service host. Empty means `service.name`. | No |
 | virtualService | [K8sResourceReference](#k8sresourcereference) | Reference to the VirtualService resource. Empty means the first VirtualService found. | No |
 
 #### K8sResourceReference
