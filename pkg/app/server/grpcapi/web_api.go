@@ -1882,7 +1882,7 @@ func (a *WebAPI) ListEvents(ctx context.Context, req *webservice.ListEventsReque
 		return nil, gRPCStoreError(err, "list events")
 	}
 
-	labels := req.Options.Labels
+	labels := req.GetOptions().GetLabels()
 	if len(labels) == 0 || len(events) == 0 {
 		return &webservice.ListEventsResponse{
 			Events: events,
