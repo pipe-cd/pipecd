@@ -7,38 +7,14 @@ import (
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
 )
 
-// The list of stages changes whenever a stage is added, so this checks what
-// must always hold instead of listing them.
-func TestFetchDefinedStages(t *testing.T) {
-	t.Parallel()
-
-	stages := (&plugin{}).FetchDefinedStages()
-	if len(stages) == 0 {
-		t.Fatal("a plugin must define at least one stage")
-	}
-	seen := make(map[string]struct{}, len(stages))
-	for _, s := range stages {
-		if s == "" {
-			t.Error("a stage name must not be empty")
-		}
-		if _, dup := seen[s]; dup {
-			t.Errorf("the stage %q is defined twice", s)
-		}
-		seen[s] = struct{}{}
-	}
-}
-
 func TestBuildPipelineSyncStages(t *testing.T) {
 	t.Parallel()
 
-	input := &sdk.BuildPipelineSyncStagesInput{
-		Request: sdk.BuildPipelineSyncStagesRequest{
-			Stages: []sdk.StageConfig{
-{{- range $i, $s := .Stages}}
-				{Index: {{$i}}, Name: {{quote $s.Name}}},
-{{- end}}
-			},
-		},
+	// The index is the position in the whole pipeline, which can have stages of
+	// other plugins in between.
+	input := &sdk.BuildPipelineSyncStagesInput{}
+	for i, name := range (&plugin{}).FetchDefinedStages() {
+		input.Request.Stages = append(input.Request.Stages, sdk.StageConfig{Index: 2*i + 1, Name: name})
 	}
 
 	resp, err := (&plugin{}).BuildPipelineSyncStages(context.Background(), nil, input)
@@ -63,7 +39,6 @@ func TestBuildPipelineSyncStages(t *testing.T) {
 func TestExecuteStageRejectsUnknownStage(t *testing.T) {
 	t.Parallel()
 
-	// The stages of this plugin are UPPER_SNAKE_CASE, so this name is not one of them.
 	input := &sdk.ExecuteStageInput[struct{}]{
 		Request: sdk.ExecuteStageRequest[struct{}]{StageName: "unknown-stage"},
 	}

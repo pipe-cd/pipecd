@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package plugin
+package scaffold
 
 import (
 	"context"
@@ -20,36 +20,33 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 
-	"github.com/pipe-cd/pipecd/pkg/app/pipectl/pluginscaffold"
 	"github.com/pipe-cd/pipecd/pkg/cli"
 )
 
 type initCommand struct {
-	root *command
-
 	name      string
 	module    string
 	stages    []string
 	outputDir string
 }
 
-func newInitCommand(root *command) *cobra.Command {
-	i := &initCommand{
-		root: root,
-	}
+func NewCommand() *cobra.Command {
+	i := &initCommand{}
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Generate a new stage plugin.",
 		Long:  "Generate the source of a stage plugin that compiles and passes its own tests, with one stub for each stage.",
-		Example: `  pipectl plugin init --name my-plugin --module github.com/your-org/my-plugin
-  pipectl plugin init --name my-plugin --module github.com/your-org/my-plugin --stages MY_PREPARE,MY_CHECK`,
+		Example: `  pipedev init --name my-plugin --module github.com/your-org/my-plugin
+  pipedev init --name my-plugin --module github.com/your-org/my-plugin --stages MY_PREPARE,MY_CHECK`,
+		// Without this, "--stages A B" would drop B silently.
+		Args: cobra.NoArgs,
 		RunE: cli.WithContext(i.run),
 	}
 
 	cmd.Flags().StringVar(&i.name, "name", i.name, "The name of the plugin, as it is registered in the piped config. For example, 'my-plugin'.")
 	cmd.Flags().StringVar(&i.module, "module", i.module, "The Go module path of the plugin. For example, 'github.com/your-org/my-plugin'.")
 	cmd.Flags().StringSliceVar(&i.stages, "stages", i.stages, "The stages of the plugin, in UPPER_SNAKE_CASE. For example, 'MY_PREPARE,MY_CHECK'. Defaults to one stage named after the plugin.")
-	cmd.Flags().StringVar(&i.outputDir, "output-dir", i.outputDir, "The directory to generate the plugin in. It must not exist or must be empty. Defaults to a directory named after the plugin.")
+	cmd.Flags().StringVar(&i.outputDir, "output-dir", i.outputDir, "The directory to generate the plugin in. It must not exist or must be empty, a .git directory is fine. Defaults to a directory named after the plugin.")
 
 	cmd.MarkFlagRequired("name")
 	cmd.MarkFlagRequired("module")
@@ -58,11 +55,11 @@ func newInitCommand(root *command) *cobra.Command {
 }
 
 func (i *initCommand) run(ctx context.Context, input cli.Input) error {
-	files, err := pluginscaffold.Generate(pluginscaffold.Options{
-		Name:   i.name,
-		Module: i.module,
-		Stages: i.stages,
-	})
+	p, err := newPlugin(i.name, i.module, i.stages)
+	if err != nil {
+		return err
+	}
+	files, err := p.generate()
 	if err != nil {
 		return err
 	}
@@ -71,8 +68,7 @@ func (i *initCommand) run(ctx context.Context, input cli.Input) error {
 	if dir == "" {
 		dir = i.name
 	}
-
-	if err := pluginscaffold.Write(dir, files); err != nil {
+	if err := write(dir, files); err != nil {
 		return err
 	}
 

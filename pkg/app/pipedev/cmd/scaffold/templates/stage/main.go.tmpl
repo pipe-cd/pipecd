@@ -7,7 +7,7 @@ import (
 )
 
 func main() {
-	p, err := sdk.NewPlugin({{quote .PluginVersion}}, sdk.WithStagePlugin(&plugin{}))
+	p, err := sdk.NewPlugin("0.0.1", sdk.WithStagePlugin(&plugin{}))
 	if err != nil {
 		log.Fatalln(err)
 	}
