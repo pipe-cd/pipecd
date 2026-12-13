@@ -147,9 +147,13 @@ func TestHandleStaticAdminLoginTokenCookieFollowsInsecureCookieFlag(t *testing.T
 	})
 }
 
-func TestMakeTokenCookieSecureFollowsArgument(t *testing.T) {
+func TestMakeTokenCookieSecureFollowsHandler(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, makeTokenCookie("token", true).Secure)
-	assert.False(t, makeTokenCookie("token", false).Secure)
+	assert.True(t, (&authHandler{secureCookie: true}).makeTokenCookie("token").Secure)
+	assert.False(t, (&authHandler{secureCookie: false}).makeTokenCookie("token").Secure)
+
+	c := (&authHandler{secureCookie: true}).makeTokenCookie("token")
+	assert.Equal(t, defaultTokenCookieMaxAge, c.MaxAge)
+	assert.Equal(t, http.SameSiteStrictMode, c.SameSite)
 }
