@@ -213,7 +213,7 @@ func generatePrimaryManifests(appCfg *kubeconfig.KubernetesApplicationSpec, mani
 
 	// Add the variant label to workload selectors if requested.
 	if stageCfg.AddVariantLabelToSelector {
-		workloads := findWorkloadManifests(primaryManifests, nil) // All Deployments if refs is nil.
+		workloads := findWorkloadManifests(primaryManifests, appCfg.Workloads)
 		for _, m := range workloads {
 			if err := ensureVariantSelectorInWorkload(m, variantLabel, variant); err != nil {
 				return nil, fmt.Errorf("unable to check/set %q in selector of workload %s (%w)", variantLabel+": "+variant, m.Key().ReadableString(), err)
