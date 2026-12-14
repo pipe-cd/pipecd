@@ -16,6 +16,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -112,11 +113,7 @@ func DeploymentStatusesFromStrings(statuses []string) ([]DeploymentStatus, error
 
 // DeploymentStatusStrings returns a list of available deployment statuses in string.
 func DeploymentStatusStrings() []string {
-	out := make([]string, 0, len(DeploymentStatus_value))
-	for s := range DeploymentStatus_value {
-		out = append(out, s)
-	}
-	return out
+	return enumNames(DeploymentStatus_name)
 }
 
 // IsQuickSync returns whether this deployment is triggered by quick sync.
@@ -175,9 +172,9 @@ func (d *Deployment) TriggerBefore(other *Deployment) bool {
 
 // FindRollbackStage finds the rollback stage in stage list.
 func (d *Deployment) FindRollbackStage() (*PipelineStage, bool) {
-	for i := len(d.Stages) - 1; i >= 0; i-- {
-		if d.Stages[i].Name == StageRollback.String() || d.Stages[i].Name == StageCustomSyncRollback.String() {
-			return d.Stages[i], true
+	for _, v := range slices.Backward(d.Stages) {
+		if v.Name == StageRollback.String() || v.Name == StageCustomSyncRollback.String() {
+			return v, true
 		}
 	}
 	return nil, false

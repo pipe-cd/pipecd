@@ -1,0 +1,28 @@
+extends: existence
+message: "Use gender-neutral language instead of '%s', such as 'they', 'their', 'you', or 'everyone', or rephrase. See the Documentation Style Guide."
+level: warning
+ignorecase: true
+tokens:
+  - he or she
+  - she or he
+  - he/she
+  - she/he
+  - s/he
+  - '(?:he|she)\(s\)'
+  - him or her
+  - her or him
+  - his or her
+  - her or his
+  - him/her
+  - his/her
+  - he
+  - she
+  - him
+  - her
+  - his
+  - hers
+  - himself
+  - herself
+  - guys
+  - manpower
+  - man-hours

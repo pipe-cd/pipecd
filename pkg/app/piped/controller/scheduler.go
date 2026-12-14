@@ -373,14 +373,38 @@ func (s *scheduler) Run(ctx context.Context) error {
 			<-doneCh
 
 		case cmd := <-s.cancelledCh:
+			// A nil command means the channel was closed after delivering
+			// a cancel command, so treat it as a cancellation as well.
 			if cmd != nil {
 				cancelCommand = cmd
 				cancelCommander = cmd.Commander
-				handler.Cancel()
-				<-doneCh
 			}
+			handler.Cancel()
+			<-doneCh
 
 		case <-doneCh:
+			break
+		}
+
+		// The select may have picked doneCh while a cancel command was already
+		// waiting, so check it before deciding to move on.
+		if cancelCommand == nil {
+			select {
+			case cmd := <-s.cancelledCh:
+				if cmd != nil {
+					cancelCommand = cmd
+					cancelCommander = cmd.Commander
+				}
+			default:
+			}
+		}
+
+		// A received cancel command wins even if the stage finished successfully,
+		// otherwise the loop would continue to the next stage after the user cancelled.
+		// Cancel stops progression, it does not rewrite an already-committed stage outcome.
+		if cancelCommand != nil && (result == model.StageStatus_STAGE_SUCCESS || result == model.StageStatus_STAGE_SKIPPED) {
+			deploymentStatus = model.DeploymentStatus_DEPLOYMENT_CANCELLED
+			statusReason = fmt.Sprintf("Cancelled by %s while executing stage %s", cancelCommander, ps.Id)
 			break
 		}
 
@@ -421,7 +445,7 @@ func (s *scheduler) Run(ctx context.Context) error {
 			break
 		}
 
-		s.logger.Info("stop scheduler because of temination signal", zap.String("stage-id", ps.Id))
+		s.logger.Info("stop scheduler because of termination signal", zap.String("stage-id", ps.Id))
 		return nil
 	}
 
@@ -858,7 +882,7 @@ func (a appAnalysisResultStore) PutLatestAnalysisResult(ctx context.Context, ana
 	return a.store.PutLatestAnalysisResult(ctx, a.applicationID, analysisResult)
 }
 
-// notifyStageStartEvent sends notification evnet STAGE_STARTED
+// notifyStageStartEvent sends notification event STAGE_STARTED
 func (s *scheduler) notifyStageStartEvent(stage *model.PipelineStage) {
 	s.notifier.Notify(model.NotificationEvent{
 		Type: model.NotificationEventType_EVENT_STAGE_STARTED,

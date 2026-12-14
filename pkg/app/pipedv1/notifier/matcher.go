@@ -76,7 +76,7 @@ func (m *matcher) Match(event model.NotificationEvent) bool {
 		supportLabels = true
 	}
 	for k, v := range labels {
-		if m.ignoreLabels[k] == v {
+		if ignored, ok := m.ignoreLabels[k]; ok && ignored == v {
 			return false
 		}
 	}
@@ -102,7 +102,7 @@ func (m *matcher) Match(event model.NotificationEvent) bool {
 		}
 
 		for k, v := range m.labels {
-			if labels[k] != v {
+			if value, ok := labels[k]; !ok || value != v {
 				return false
 			}
 		}

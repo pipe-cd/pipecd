@@ -203,12 +203,14 @@ spec:
 | replacements | [][EventWatcherReplacement](#eventwatcherreplacement) | List of places where will be replaced when the new event matches. | Yes |
 
 ### EventWatcherReplacement
-One of `yamlField` or `regex` is required.
+One of `yamlField` or `regex` is required. `jsonField` and `HCLField` are accepted by the configuration but not implemented yet; do not use them (see below).
 
 | Field | Type | Description | Required |
 |-|-|-|-|
 | file | string | The relative path from the repository root to the file to be updated. | Yes |
 | yamlField | string | The yaml path to the field to be updated. It requires to start with `$` which represents the root element. e.g. `$.foo.bar[0].baz`. | No |
+| jsonField | string | Reserved for JSON files. **Not implemented yet**: the event watcher accepts the field but has no JSON handler, and a matching event overwrites the target file with empty content. Use `regex` for JSON files instead. | No |
+| HCLField | string | Reserved for HCL files. **Not implemented yet**: same behaviour as `jsonField`; a matching event overwrites the target file with empty content. Use `regex` for HCL files instead. | No |
 | regex | string | The regex string that specify what should be replaced. The only first capturing group enclosed by `()` will be replaced with the new value. e.g. `host.xz/foo/bar:(v[0-9].[0-9].[0-9])`, `host.xz/foo/bar:([0-9a-z]+)` | No |
 
 ## CommitMatcher
@@ -517,7 +519,7 @@ See [Configuring Lambda application](../managing-application/defining-app-config
 | taskDefinitionFile | string | The path to ECS TaskDefinition configuration file. Allow file in both `yaml` and `json` format. The default value is `taskdef.json`. See [here](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html) and [Restrictions](#restrictions-of-task-definition) for parameters. | No |
 | targetGroups | [ECSTargetGroupInput](#ecstargetgroupinput) | The target groups configuration, will be used to routing traffic to created task sets. | Yes (if you want to perform progressive delivery) |
 | runStandaloneTask | bool | Run standalone tasks during deployments. About standalone task, see [here](https://docs.aws.amazon.com/AmazonECS/latest/userguide/ecs_run_task-v2.html). The default value is `true`. |
-| accessType | string | How the ECS service is accessed. One of `ELB` or `SERVICE_DISCOVERY`. See examples [here](https://github.com/pipe-cd/examples/tree/master/ecs/servicediscovery/simple). The default value is `ELB`. |
+| accessType | string | How the ECS service is accessed. One of `ELB` or `SERVICE_DISCOVERY`. See examples [here](https://github.com/pipe-cd/examples/tree/master/v0/ecs/servicediscovery/simple). The default value is `ELB`. |
 
 ### Restrictions of Service Definition
 
@@ -823,7 +825,7 @@ A wrapper of type `int` to represent percentage data. Basically, you can pass `1
 |-|-|-|-|
 | kind | string | The resource kind. e.g. `ConfigMap` | Yes |
 | name | string | The resource name. e.g. `config-map-name` | Yes |
-| documentRoot | string | In case you want to manipulate the YAML or JSON data specified in a field of the manfiest, specify that field's path. The string value of that field will be used as input for the patch operations. Otherwise, the whole manifest will be the target of patch operations. e.g. `$.data.envoy-config` | No |
+| documentRoot | string | In case you want to manipulate the YAML or JSON data specified in a field of the manifest, specify that field's path. The string value of that field will be used as input for the patch operations. Otherwise, the whole manifest will be the target of patch operations. e.g. `$.data.envoy-config` | No |
 
 ### KubernetesResourcePatchOp
 
