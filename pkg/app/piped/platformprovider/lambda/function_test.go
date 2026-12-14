@@ -28,7 +28,7 @@ func TestParseFunctionManifest(t *testing.T) {
 	testcases := []struct {
 		name     string
 		data     string
-		wantSpec interface{}
+		wantSpec any
 		wantErr  bool
 	}{
 		{
@@ -328,7 +328,6 @@ func TestParseFunctionManifest(t *testing.T) {
 		},
 	}
 	for _, tc := range testcases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fm, err := parseFunctionManifest([]byte(tc.data))
@@ -365,6 +364,50 @@ spec:
 					Version: "v0.0.1",
 					Name:    "lambda-test",
 					Url:     "ecr.ap-northeast-1.amazonaws.com/lambda-test:v0.0.1",
+				},
+			},
+			expectedErr: false,
+		},
+		{
+			name: "[From container image] ok: using container image from registry with port",
+			input: []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: LambdaFunction
+spec:
+  name: SimpleFunction
+  image: localhost:5000/lambda-test:v0.0.1
+  role: arn:aws:iam::76xxxxxxx:role/lambda-role
+  memory: 512
+  timeout: 30
+`),
+			expected: []*model.ArtifactVersion{
+				{
+					Kind:    model.ArtifactVersion_CONTAINER_IMAGE,
+					Version: "v0.0.1",
+					Name:    "lambda-test",
+					Url:     "localhost:5000/lambda-test:v0.0.1",
+				},
+			},
+			expectedErr: false,
+		},
+		{
+			name: "[From container image] ok: using container image without tag from registry with port",
+			input: []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: LambdaFunction
+spec:
+  name: SimpleFunction
+  image: localhost:5000/lambda-test
+  role: arn:aws:iam::76xxxxxxx:role/lambda-role
+  memory: 512
+  timeout: 30
+`),
+			expected: []*model.ArtifactVersion{
+				{
+					Kind:    model.ArtifactVersion_CONTAINER_IMAGE,
+					Version: "",
+					Name:    "lambda-test",
+					Url:     "localhost:5000/lambda-test",
 				},
 			},
 			expectedErr: false,
@@ -521,7 +564,6 @@ spec:
 	}
 
 	for _, tc := range testcases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fm, _ := parseFunctionManifest(tc.input)

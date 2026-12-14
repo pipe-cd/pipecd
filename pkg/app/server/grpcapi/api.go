@@ -201,7 +201,7 @@ func (a *API) SyncApplication(ctx context.Context, req *apiservice.SyncApplicati
 		Commander:     key.Id,
 		SyncApplication: &model.Command_SyncApplication{
 			ApplicationId: app.Id,
-			SyncStrategy:  model.SyncStrategy_AUTO,
+			SyncStrategy:  req.SyncStrategy,
 		},
 	}
 	if err := addCommand(ctx, a.commandStore, &cmd, a.logger); err != nil {
@@ -305,22 +305,27 @@ func (a *API) ListApplications(ctx context.Context, req *apiservice.ListApplicat
 		return nil, gRPCStoreError(err, "failed to list applications")
 	}
 
+	// Filter applications based on labels and deleted status.
+	// NOTE: Filtering is done application-side to avoid requiring new composite indexes.
 	labels := req.Labels
-	if len(req.Labels) == 0 {
-		return &apiservice.ListApplicationsResponse{
-			Applications: apps,
-			Cursor:       cursor,
-		}, nil
+	filterApp := func(app *model.Application) bool {
+		if app.Deleted {
+			return false
+		}
+		if len(labels) > 0 && !app.ContainLabels(labels) {
+			return false
+		}
+		return true
 	}
 
-	// NOTE: Filtering by labels is done by the application-side because we need to create composite indexes for every combination in the filter.
 	filtered := make([]*model.Application, 0, len(apps))
-	for _, a := range apps {
-		if a.ContainLabels(req.Labels) {
-			filtered = append(filtered, a)
+	for _, app := range apps {
+		if filterApp(app) {
+			filtered = append(filtered, app)
 		}
 	}
-	// Stop running additional queries for more data, and return filtered deployments immediately with
+
+	// Stop running additional queries for more data, and return filtered applications immediately with
 	// current cursor if the size before filtering is already less than the page size.
 	if len(apps) < limit {
 		return &apiservice.ListApplicationsResponse{
@@ -328,10 +333,12 @@ func (a *API) ListApplications(ctx context.Context, req *apiservice.ListApplicat
 			Cursor:       cursor,
 		}, nil
 	}
-	// Repeat the query until the number of filtered deployments reaches the page size,
-	// or until it finishes scanning to page_min_updated_at.
+	// Repeat the query until the number of filtered applications reaches the page size,
+	// or until it finishes scanning all pages.
 	for len(filtered) < limit {
 		options.Cursor = cursor
+		// Fetch only the remaining number of applications to keep the response within the requested limit.
+		options.Limit = limit - len(filtered)
 		apps, cursor, err = a.applicationStore.List(ctx, options)
 		if err != nil {
 			a.logger.Error("failed to get applications", zap.Error(err))
@@ -340,9 +347,9 @@ func (a *API) ListApplications(ctx context.Context, req *apiservice.ListApplicat
 		if len(apps) == 0 {
 			break
 		}
-		for _, d := range apps {
-			if d.ContainLabels(labels) {
-				filtered = append(filtered, d)
+		for _, app := range apps {
+			if filterApp(app) {
+				filtered = append(filtered, app)
 			}
 		}
 	}
@@ -365,6 +372,10 @@ func (a *API) UpdateApplication(ctx context.Context, req *apiservice.UpdateAppli
 
 	if piped.ProjectId != key.ProjectId {
 		return nil, status.Error(codes.InvalidArgument, "Requested piped does not belong to your project")
+	}
+
+	if err := model.ValidateApplicationConfigFilename(req.GitPath.ConfigFilename); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
 	if err := a.applicationStore.UpdateConfiguration(ctx, req.ApplicationId, req.PipedId, req.PlatformProvider, req.GitPath.ConfigFilename, nil); err != nil {
@@ -452,6 +463,10 @@ func (a *API) RenameApplicationConfigFile(ctx context.Context, req *apiservice.R
 	key, err := requireAPIKey(ctx, model.APIKey_READ_WRITE, a.logger)
 	if err != nil {
 		return nil, err
+	}
+
+	if err := model.ValidateApplicationConfigFilename(req.NewFilename); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
 	for _, appID := range req.ApplicationIds {
@@ -728,6 +743,45 @@ func (a *API) GetPiped(ctx context.Context, req *apiservice.GetPipedRequest) (*a
 
 	return &apiservice.GetPipedResponse{
 		Piped: piped,
+	}, nil
+}
+
+// ListPipeds returns all pipeds of the project that the API key belongs to.
+func (a *API) ListPipeds(ctx context.Context, req *apiservice.ListPipedsRequest) (*apiservice.ListPipedsResponse, error) {
+	key, err := requireAPIKey(ctx, model.APIKey_READ_ONLY, a.logger)
+	if err != nil {
+		return nil, err
+	}
+
+	pipeds, err := a.pipedStore.List(ctx, datastore.ListOptions{
+		Filters: []datastore.ListFilter{
+			{
+				Field:    "ProjectId",
+				Operator: datastore.OperatorEqual,
+				Value:    key.ProjectId,
+			},
+		},
+	})
+	if err != nil {
+		return nil, gRPCStoreError(err, "list pipeds")
+	}
+
+	for i := range pipeds {
+		// The connection status is determined by the stats that piped reports.
+		if req.WithStatus {
+			pipedStatus, err := getPipedStatus(a.pipedStatCache, pipeds[i].Id)
+			if err != nil {
+				a.logger.Error("failed to get or unmarshal piped stat", zap.Error(err))
+				pipedStatus = model.Piped_UNKNOWN
+			}
+			pipeds[i].Status = pipedStatus
+		}
+		// Redact all sensitive data inside piped message before sending to the client.
+		pipeds[i].RedactSensitiveData()
+	}
+
+	return &apiservice.ListPipedsResponse{
+		Pipeds: pipeds,
 	}, nil
 }
 

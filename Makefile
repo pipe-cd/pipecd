@@ -92,19 +92,6 @@ build/plugin:
 	done
 	@echo "Plugins are built and copied to $(PLUGINS_BIN_DIR)"
 
-.PHONY: push
-push/chart: BUCKET ?= charts.pipecd.dev
-push/chart: VERSION ?= $(shell git describe --tags --always --dirty --abbrev=7 --match 'v[0-9]*.*')
-push/chart: CREDENTIALS_FILE ?= ~/.config/gcloud/application_default_credentials.json
-push/chart:
-	@yq -i '.version = "${VERSION}" | .appVersion = "${VERSION}"' manifests/pipecd/Chart.yaml
-	@yq -i '.version = "${VERSION}" | .appVersion = "${VERSION}"' manifests/controlplane/Chart.yaml
-	@yq -i '.version = "${VERSION}" | .appVersion = "${VERSION}"' manifests/piped/Chart.yaml
-	@yq -i '.version = "${VERSION}" | .appVersion = "${VERSION}"' manifests/site/Chart.yaml
-	@yq -i '.version = "${VERSION}" | .appVersion = "${VERSION}"' manifests/helloworld/Chart.yaml
-	docker run --rm -it -v ${CREDENTIALS_FILE}:/secret -v ${PWD}:/repo gcr.io/pipecd/chart-releaser@sha256:fc432431b411a81d7658355c27ebaa924afe190962ab11d46f5a6cdff0833cc3 /chart-releaser --bucket=${BUCKET} --manifests-dir=repo/manifests --credentials-file=secret #v0.13.0
-	@git checkout manifests/
-
 # Test commands
 
 ..PHONY: test
@@ -221,7 +208,7 @@ run/site:
 # Lint commands
 
 .PHONY: lint
-lint: lint/go lint/web lint/helm ## Run all linters (Go, web, helm)
+lint: lint/go lint/web lint/helm lint/docs ## Run all linters (Go, web, helm, docs)
 
 
 .PHONY: lint/go
@@ -233,7 +220,7 @@ lint/go:
 	@echo "Linting go modules..."
 	@for module in $(shell echo $(MODULES) | tr ',' ' '); do \
 		echo "Linting module: $$module"; \
-		docker run ${FLAGS} -w /repo/$$module golangci/golangci-lint@${VERSION} golangci-lint run -v --config /repo/.golangci.yml --fix=$(FIX); \
+		docker run ${FLAGS} -w /repo/$$module golangci/golangci-lint@${VERSION} golangci-lint run -v --config /repo/.golangci.yml --fix=$(FIX) || exit 1; \
 	done
 
 .PHONY: lint/web
@@ -252,6 +239,11 @@ lint/helm:
 	@for dir in $$(find ./manifests -mindepth 1 -maxdepth 1 -type d); do \
 		helm lint $$dir || exit $$?; \
 	done
+
+.PHONY: lint/docs
+lint/docs: FILES ?=
+lint/docs: ## Lint changed docs for style and accessibility. eg: make lint/docs FILES="docs/content/en/docs-dev/foo.md" BASE=upstream/master
+	./hack/lint-docs.sh $(FILES)
 
 # Update commands
 
@@ -346,7 +338,7 @@ setup-envtest: ## Download setup-envtest locally if necessary.
 check: build lint test check/gen/code check/dco ## Run all checks
 
 .PHONY: check/gen/code
-check/gen: gen/code
+check/gen/code: gen/code
 	git add -N .
 	git diff --exit-code --quiet HEAD
 

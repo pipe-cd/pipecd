@@ -62,7 +62,7 @@ type decrypter interface {
 	Decrypt(encryptedText string) (string, error)
 }
 
-// authHandler handles all imcoming requests about authentication.
+// authHandler handles all incoming requests about authentication.
 type authHandler struct {
 	signer           jwt.Signer
 	decrypter        decrypter
@@ -138,13 +138,18 @@ func (h *authHandler) handleError(w http.ResponseWriter, r *http.Request, respon
 	http.Redirect(w, r, rootPath, http.StatusSeeOther)
 }
 
-func makeTokenCookie(value string, secure bool) *http.Cookie {
+// setTokenCookie writes the auth token cookie, Secure unless --insecure-cookie is set.
+func (h *authHandler) setTokenCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, h.makeTokenCookie(value))
+}
+
+func (h *authHandler) makeTokenCookie(value string) *http.Cookie {
 	return &http.Cookie{
 		Name:     jwt.SignedTokenKey,
 		Value:    value,
 		MaxAge:   defaultTokenCookieMaxAge,
 		Path:     rootPath,
-		Secure:   secure,
+		Secure:   h.secureCookie,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	}
