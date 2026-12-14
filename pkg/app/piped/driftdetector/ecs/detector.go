@@ -51,7 +51,7 @@ type secretDecrypter interface {
 }
 
 type reporter interface {
-	ReportApplicationSyncState(ctx context.Context, appID string, state model.ApplicationSyncState) error
+	ReportApplicationSyncState(ctx context.Context, appID string, state *model.ApplicationSyncState) error
 }
 
 type Detector interface {
@@ -398,7 +398,7 @@ func (d *detector) loadConfigs(app *model.Application, repo git.Worktree, headCo
 	if encryptionUsed {
 		templProcessors = append(templProcessors, sourceprocesser.NewSecretDecrypterProcessor(gds.Encryption, d.secretDecrypter))
 	}
-	// Then attaching configurated files to manifests.
+	// Then attaching configured files to manifests.
 	if attachmentUsed {
 		templProcessors = append(templProcessors, sourceprocesser.NewAttachmentProcessor(gds.Attachment))
 	}
@@ -445,16 +445,16 @@ func (d *detector) loadApplicationConfiguration(repoPath string, app *model.Appl
 	return cfg, nil
 }
 
-func makeSyncState(r *provider.DiffResult, commit string) model.ApplicationSyncState {
+func makeSyncState(r *provider.DiffResult, commit string) *model.ApplicationSyncState {
 	if r.NoChange() {
-		return model.ApplicationSyncState{
+		return &model.ApplicationSyncState{
 			Status:    model.ApplicationSyncStatus_SYNCED,
 			Timestamp: time.Now().Unix(),
 		}
 	}
 
 	if ignoreAutoScalingDiff(r) {
-		return model.ApplicationSyncState{
+		return &model.ApplicationSyncState{
 			Status:      model.ApplicationSyncStatus_SYNCED,
 			ShortReason: "Ignore diff of `desiredCount`.",
 			Reason:      "`desiredCount` is 0 or not defined in your config (which means ignoring updating desiredCount) and only `desiredCount` is changed.",
@@ -479,7 +479,7 @@ func makeSyncState(r *provider.DiffResult, commit string) model.ApplicationSyncS
 	})
 	b.WriteString(details)
 
-	return model.ApplicationSyncState{
+	return &model.ApplicationSyncState{
 		Status:      model.ApplicationSyncStatus_OUT_OF_SYNC,
 		ShortReason: shortReason,
 		Reason:      b.String(),

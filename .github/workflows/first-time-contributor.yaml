@@ -1,14 +1,19 @@
 name: First-time contributor welcome
 
+# Runs after the pull_request_event workflow instead of on pull_request_target.
+# It always uses the workflow file of the default branch,
+# and it never checks out or runs the code of the pull request.
 on:
-  pull_request_target:
-    types: [opened]
+  workflow_run:
+    workflows: [pull_request_event]
+    types: [completed]
 
 permissions:
   pull-requests: write
 
 jobs:
   welcome:
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Welcome first-time contributor
@@ -17,8 +22,32 @@ jobs:
           script: |
             const owner = context.repo.owner;
             const repo = context.repo.repo;
-            const prAuthor = context.payload.pull_request.user.login;
-            const prNumber = context.payload.pull_request.number;
+
+            // The workflow_run payload has no pull request for forks,
+            // so look it up by the head branch and check the head commit.
+            const run = context.payload.workflow_run;
+            if (!run.head_repository) {
+              console.log('The head repository does not exist anymore.');
+              return;
+            }
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              head: `${run.head_repository.owner.login}:${run.head_branch}`,
+            });
+            const pull = pulls.find(p => p.head.sha === run.head_sha);
+            if (!pull) {
+              console.log('No open pull request found for this run.');
+              return;
+            }
+            const prAuthor = pull.user.login;
+            const prNumber = pull.number;
+
+            if (pull.user.type === 'Bot') {
+              console.log('Skipping bot account.');
+              return;
+            }
 
             // Search PRs created by this user in this repo
             const query = `repo:${owner}/${repo} type:pr author:${prAuthor}`;
@@ -33,7 +62,20 @@ jobs:
               return;
             }
 
-            const body = `👋 Hi @${prAuthor}, welcome to **PipeCD** and thanks for opening your first pull request!
+            // This workflow also runs when the pull request is updated, so do not welcome twice.
+            const marker = '<!-- first-time-contributor-welcome -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: prNumber,
+            });
+            if (comments.some(c => c.body && c.body.includes(marker))) {
+              console.log('The welcome comment was already posted.');
+              return;
+            }
+
+            const body = `${marker}
+            👋 Hi @${prAuthor}, welcome to **PipeCD** and thanks for opening your first pull request!
             
             We’re really happy to have you here 
             

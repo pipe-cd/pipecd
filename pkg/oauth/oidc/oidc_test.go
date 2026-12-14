@@ -33,7 +33,7 @@ func TestDecideRole(t *testing.T) {
 	}{
 		{
 			claims: jwt.MapClaims{
-				"groups": []interface{}{model.BuiltinRBACRoleAdmin.String(), model.BuiltinRBACRoleEditor.String()},
+				"groups": []any{model.BuiltinRBACRoleAdmin.String(), model.BuiltinRBACRoleEditor.String()},
 			},
 			oc: &OAuthClient{
 				project: &model.Project{
@@ -50,7 +50,7 @@ func TestDecideRole(t *testing.T) {
 		},
 		{
 			claims: jwt.MapClaims{
-				"roles": []interface{}{model.BuiltinRBACRoleEditor.String()},
+				"roles": []any{model.BuiltinRBACRoleEditor.String()},
 			},
 			oc: &OAuthClient{
 				project: &model.Project{
@@ -67,7 +67,7 @@ func TestDecideRole(t *testing.T) {
 		},
 		{
 			claims: jwt.MapClaims{
-				"custom:groups": []interface{}{model.BuiltinRBACRoleViewer.String()},
+				"custom:groups": []any{model.BuiltinRBACRoleViewer.String()},
 			},
 			oc: &OAuthClient{
 				project: &model.Project{
@@ -99,6 +99,54 @@ func TestDecideRole(t *testing.T) {
 		},
 		{
 			claims: jwt.MapClaims{},
+			oc: &OAuthClient{
+				project: &model.Project{
+					Id:                 "project-id",
+					AllowStrayAsViewer: false,
+					UserGroups:         nil,
+				},
+			},
+			expected: nil,
+			err:      fmt.Errorf("no role found in claims"),
+		},
+		{
+			claims: jwt.MapClaims{
+				"groups": []any{"myorg/myteam", "myorg/myteam/subteam"},
+			},
+			oc: &OAuthClient{
+				project: &model.Project{
+					Id:                 "project-id",
+					AllowStrayAsViewer: true,
+					UserGroups:         nil,
+				},
+			},
+			expected: &model.Role{
+				ProjectId:        "project-id",
+				ProjectRbacRoles: []string{model.BuiltinRBACRoleViewer.String()},
+			},
+			err: nil,
+		},
+		{
+			claims: jwt.MapClaims{
+				"groups": []any{"myorg/myteam", model.BuiltinRBACRoleEditor.String()},
+			},
+			oc: &OAuthClient{
+				project: &model.Project{
+					Id:                 "project-id",
+					AllowStrayAsViewer: true,
+					UserGroups:         nil,
+				},
+			},
+			expected: &model.Role{
+				ProjectId:        "project-id",
+				ProjectRbacRoles: []string{model.BuiltinRBACRoleEditor.String()},
+			},
+			err: nil,
+		},
+		{
+			claims: jwt.MapClaims{
+				"groups": []any{"myorg/myteam", "myorg/myteam/subteam"},
+			},
 			oc: &OAuthClient{
 				project: &model.Project{
 					Id:                 "project-id",

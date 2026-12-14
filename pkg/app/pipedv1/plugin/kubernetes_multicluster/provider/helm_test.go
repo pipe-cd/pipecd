@@ -132,19 +132,19 @@ func TestVerifyHelmValueFilePath(t *testing.T) {
 		{
 			name:          "Values file locates allowed remote URL (http)",
 			appDir:        "testdata/testhelm/appconfdir",
-			valueFilePath: "http://exmaple.com/values.yaml",
+			valueFilePath: "http://example.com/values.yaml",
 			wantErr:       false,
 		},
 		{
 			name:          "Values file locates allowed remote URL (https)",
 			appDir:        "testdata/testhelm/appconfdir",
-			valueFilePath: "https://exmaple.com/values.yaml",
+			valueFilePath: "https://example.com/values.yaml",
 			wantErr:       false,
 		},
 		{
 			name:          "Values file locates disallowed remote URL (ftp)",
 			appDir:        "testdata/testhelm/appconfdir",
-			valueFilePath: "ftp://exmaple.com/values.yaml",
+			valueFilePath: "ftp://example.com/values.yaml",
 			wantErr:       true,
 		},
 		{
@@ -170,5 +170,44 @@ func TestVerifyHelmValueFilePath(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+	}
+}
+
+func TestTemplateRemoteChart(t *testing.T) {
+	t.Parallel()
+
+	var (
+		ctx       = t.Context()
+		appName   = "testapp"
+		appDir    = "testdata"
+		namespace = "testnamespace"
+	)
+
+	c := toolregistrytest.NewTestToolRegistry(t)
+
+	r := toolregistry.NewRegistry(c)
+	helmPath, err := r.Helm(ctx, "3.16.1")
+	require.NoError(t, err)
+
+	helm := NewHelm("3.16.1", helmPath, zaptest.NewLogger(t))
+	out, err := helm.TemplateRemoteChart(ctx, appName, appDir, namespace, helmRemoteChart{
+		Repository: "oci://ghcr.io/pipe-cd",
+		Name:       "chart/helloworld",
+		Version:    "v0.53.0",
+		Insecure:   false,
+	}, nil)
+	require.NoError(t, err)
+
+	out = strings.TrimPrefix(out, "---")
+
+	manifests, err := ParseManifests(out)
+	require.NoError(t, err)
+	require.NotEmpty(t, manifests)
+	for _, manifest := range manifests {
+		// Note: the namespace could not be included in templated manifests
+		name, ok, err := manifest.NestedString("metadata", "name")
+		require.True(t, ok)
+		require.NoError(t, err)
+		require.Equal(t, "testapp-helloworld", name)
 	}
 }
