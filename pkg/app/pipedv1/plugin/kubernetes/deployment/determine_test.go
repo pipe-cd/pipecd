@@ -91,6 +91,31 @@ func TestParseContainerImage(t *testing.T) {
 			image: "docker.io/myrepo/nginx",
 			want:  containerImage{name: "nginx", tag: ""},
 		},
+		{
+			name:  "image with tag and registry port",
+			image: "localhost:5000/nginx:1.19.3",
+			want:  containerImage{name: "nginx", tag: "1.19.3"},
+		},
+		{
+			name:  "image without tag but with registry port",
+			image: "localhost:5000/nginx",
+			want:  containerImage{name: "nginx", tag: ""},
+		},
+		{
+			name:  "image with tag, registry port and repository",
+			image: "registry.example.com:5000/myrepo/nginx:1.19.3",
+			want:  containerImage{name: "nginx", tag: "1.19.3"},
+		},
+		{
+			name:  "image with digest",
+			image: "nginx@sha256:0123456789abcdef",
+			want:  containerImage{name: "nginx", tag: ""},
+		},
+		{
+			name:  "image with tag and digest",
+			image: "nginx:1.19.3@sha256:0123456789abcdef",
+			want:  containerImage{name: "nginx", tag: "1.19.3"},
+		},
 	}
 
 	for _, tt := range tests {

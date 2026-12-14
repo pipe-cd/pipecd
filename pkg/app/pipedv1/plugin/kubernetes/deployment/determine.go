@@ -37,12 +37,22 @@ type containerImage struct {
 // The image should be in the format of "name:tag".
 // If the tag is not specified, it will be empty.
 func parseContainerImage(image string) (img containerImage) {
-	parts := strings.Split(image, ":")
-	if len(parts) == 2 {
-		img.tag = parts[1]
+	name := image
+	if i := strings.Index(name, "@"); i >= 0 {
+		// Strip digest (e.g. "@sha256:...") so it is not mistaken for a tag.
+		name = name[:i]
 	}
-	paths := strings.Split(parts[0], "/")
-	img.name = paths[len(paths)-1]
+
+	// A tag is the suffix after the last colon only when that colon appears
+	// after the last slash. Otherwise the colon belongs to a registry port
+	// (e.g. "localhost:5000/nginx").
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		img.tag = name[i+1:]
+		name = name[:i]
+	}
+
+	parts := strings.Split(name, "/")
+	img.name = parts[len(parts)-1]
 	return
 }
 
