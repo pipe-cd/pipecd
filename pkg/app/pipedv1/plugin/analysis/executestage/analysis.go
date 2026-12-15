@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"time"
 
@@ -46,10 +47,18 @@ type executor struct {
 
 	logger       *zap.Logger
 	logPersister sdk.StageLogPersister
-	client       *sdk.Client
+	client       stageClient
 
 	startTime           time.Time
 	previousElapsedTime time.Duration
+}
+
+// stageClient is the stage API used while an analysis is running and while its elapsed time is stored.
+type stageClient interface {
+	GetStageMetadata(ctx context.Context, key string) (string, bool, error)
+	PutStageMetadata(ctx context.Context, key, value string) error
+	PutStageMetadataMulti(ctx context.Context, metadata map[string]string) error
+	ListStageCommands(ctx context.Context, commandTypes ...sdk.CommandType) iter.Seq2[*sdk.StageCommand, error]
 }
 
 // decodeStageConfig decodes the raw JSON data and validates it.
