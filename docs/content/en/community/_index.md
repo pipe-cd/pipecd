@@ -21,6 +21,6 @@ menu:
 <a class="btn btn-lg btn-outline-primary mb-3" href="webcal://webcal.prod.itx.linuxfoundation.org/lfx/a092M00001MtBxUQAV"><i class="fas fa-calendar-plus"></i> Add to my calendar</a>
 </p>
 <p>The calendar below shows the meetings in your local time. You can also open it on <a target="_blank" rel="noopener" href="https://zoom-lfx.platform.linuxfoundation.org/meetings/pipecd">LFX</a>.</p>
-<iframe src="https://zoom-lfx.platform.linuxfoundation.org/meetings/pipecd" title="PipeCD community meetings calendar" width="100%" height="800" style="border: 0;" loading="lazy"></iframe>
+<iframe src="https://zoom-lfx.platform.linuxfoundation.org/meetings/pipecd?view=month" title="PipeCD community meetings calendar" width="100%" height="800" style="border: 0;" loading="lazy"></iframe>
 </div>
 </section>
