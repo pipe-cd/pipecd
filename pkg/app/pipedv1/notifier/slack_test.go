@@ -102,8 +102,8 @@ func TestTruncateText(t *testing.T) {
 	}{
 		{name: "shorter than max", text: "deploy", max: 8, want: "deploy"},
 		{name: "ascii cut", text: "abcdefghij", max: 8, want: "abcdefgh..."},
-		{name: "multibyte cut", text: "デプロイ", max: 8, want: "デプ..."},
-		{name: "longer multibyte", text: "デプロイ設定を更新する", max: 8, want: "デプ..."},
+		{name: "multibyte under the character limit", text: "デプロイ", max: 8, want: "デプロイ"},
+		{name: "longer multibyte", text: "デプロイ設定を更新する", max: 8, want: "デプロイ設定を更..."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

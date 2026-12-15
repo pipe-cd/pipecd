@@ -25,7 +25,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	slackgo "github.com/slack-go/slack"
 	"go.uber.org/zap"
@@ -420,19 +419,17 @@ func makeSlackDate(unix int64) string {
 	return fmt.Sprintf("<!date^%d^{date_num} {time_secs}|date>", unix)
 }
 
-// truncateText shortens text to at most max bytes and keeps the result valid UTF-8.
+// truncateText shortens text to at most max characters so a multi-byte
+// character is never split.
 func truncateText(text string, max int) string {
-	if max < 0 {
-		max = 0
+	if max <= 0 {
+		return ""
 	}
-	if len(text) <= max {
+	runes := []rune(text)
+	if len(runes) <= max {
 		return text
 	}
-	truncated := text[:max]
-	for len(truncated) > 0 && !utf8.ValidString(truncated) {
-		truncated = truncated[:len(truncated)-1]
-	}
-	return truncated + "..."
+	return string(runes[:max]) + "..."
 }
 
 func makeSlackMessage(title, titleLink, text, color string, timestamp int64, fields ...slackField) slackMessage {
