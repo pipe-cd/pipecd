@@ -93,7 +93,11 @@ func (e *Executor) Execute(sig executor.StopSignal) model.StageStatus {
 		// Restart from the middle.
 		timeout -= e.previousElapsedTime
 	}
-	defer e.saveElapsedTime(ctx)
+	defer func() {
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		e.saveElapsedTime(saveCtx)
+	}()
 
 	ctxWithTimeout, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
