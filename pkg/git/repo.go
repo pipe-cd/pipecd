@@ -275,7 +275,7 @@ func (r *repo) GetCommitForRev(ctx context.Context, rev string) (Commit, error) 
 // Paths are returned exactly as stored in git (no quoting or escaping).
 func (r *repo) ChangedFiles(ctx context.Context, from, to string) ([]string, error) {
 	// Use -z so git separates paths with NUL and never quotes/escapes them.
-	out, err := r.runGitCommand(ctx, "diff", "--name-only", "-z", from, to)
+	out, err := r.runGitCommand(ctx, "diff", "--name-only","--no-renames", "-z", from, to)
 	if err != nil {
 		return nil, formatCommandError(err, out)
 	}
