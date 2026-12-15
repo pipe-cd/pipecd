@@ -135,6 +135,44 @@ func TestChangedFilesSpecialCharacters(t *testing.T) {
 	assert.ElementsMatch(t, want, got)
 }
 
+func TestChangedFilesRename(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+
+	run("init")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "test")
+	// Make the test independent of the developer's global git config.
+	run("config", "diff.renames", "true")
+
+	oldPath := filepath.Join(dir, "apps", "app-a", "configmap.yaml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(oldPath), 0o755))
+	require.NoError(t, os.WriteFile(oldPath, []byte("kind: ConfigMap\n"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "apps", "app-b"), 0o755))
+	run("add", ".")
+	run("commit", "-m", "base")
+
+	run("mv", "apps/app-a/configmap.yaml", "apps/app-b/configmap.yaml")
+	run("commit", "-m", "move")
+
+	r := &repo{dir: dir, gitPath: "git"}
+	got, err := r.ChangedFiles(context.Background(), "HEAD~1", "HEAD")
+	require.NoError(t, err)
+
+	// A renamed file must report both the old and the new path.
+	assert.ElementsMatch(t, []string{
+		"apps/app-a/configmap.yaml",
+		"apps/app-b/configmap.yaml",
+	}, got)
+}
+
 func TestAddCommit(t *testing.T) {
 	faker, err := newFaker()
 	require.NoError(t, err)
