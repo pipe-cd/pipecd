@@ -25,7 +25,8 @@ export const getSafeRedirectPath = (
 const SAFE_EXTERNAL_PROTOCOLS = ["http:", "https:"];
 
 /**
- * Returns the given URL if it is an absolute http(s) URL, otherwise undefined.
+ * Returns the canonicalized URL if the given URL is an absolute http(s) URL,
+ * otherwise undefined.
  * Prevents rendering links with schemes such as "javascript:" or "data:".
  */
 export const getSafeExternalUrl = (
@@ -34,7 +35,9 @@ export const getSafeExternalUrl = (
   if (!url) return undefined;
   try {
     const parsed = new URL(url);
-    return SAFE_EXTERNAL_PROTOCOLS.includes(parsed.protocol) ? url : undefined;
+    return SAFE_EXTERNAL_PROTOCOLS.includes(parsed.protocol)
+      ? parsed.href
+      : undefined;
   } catch {
     return undefined;
   }

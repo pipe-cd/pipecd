@@ -44,6 +44,19 @@ describe("getSafeExternalUrl", () => {
   });
 
   it.each([
+    [
+      "HTTPS://GitHub.com/pipe-cd/pipecd/commit/abc",
+      "https://github.com/pipe-cd/pipecd/commit/abc",
+    ],
+    [
+      " https://github.com/pipe-cd/\tpipecd/commit/abc\n",
+      "https://github.com/pipe-cd/pipecd/commit/abc",
+    ],
+  ])("given %p, returns the canonicalized url %p", (url, expected) => {
+    expect(getSafeExternalUrl(url)).toBe(expected);
+  });
+
+  it.each([
     [null],
     [undefined],
     [""],
