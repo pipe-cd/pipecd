@@ -491,6 +491,66 @@ func TestMatch(t *testing.T) {
 				}: true,
 			},
 		},
+		{
+			name:   "empty label value without ignoreLabels",
+			config: config.NotificationRoute{},
+			matchings: map[model.NotificationEvent]bool{
+				{
+					Type: model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGERED,
+					Metadata: &model.NotificationEventDeploymentTriggered{
+						Deployment: &model.Deployment{
+							Labels: map[string]string{
+								"env": "",
+							},
+						},
+					},
+				}: true,
+			},
+		},
+		{
+			name: "ignoreLabels with empty values",
+			config: config.NotificationRoute{
+				IgnoreLabels: map[string]string{
+					"team": "not-pipecd",
+					"tier": "",
+				},
+			},
+			matchings: map[model.NotificationEvent]bool{
+				// The label is not listed in ignoreLabels.
+				{
+					Type: model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGERED,
+					Metadata: &model.NotificationEventDeploymentTriggered{
+						Deployment: &model.Deployment{
+							Labels: map[string]string{
+								"env": "",
+							},
+						},
+					},
+				}: true,
+				// The label is listed in ignoreLabels with an empty value.
+				{
+					Type: model.NotificationEventType_EVENT_DEPLOYMENT_PLANNED,
+					Metadata: &model.NotificationEventDeploymentPlanned{
+						Deployment: &model.Deployment{
+							Labels: map[string]string{
+								"tier": "",
+							},
+						},
+					},
+				}: false,
+				// The label is listed in ignoreLabels with another value.
+				{
+					Type: model.NotificationEventType_EVENT_DEPLOYMENT_SUCCEEDED,
+					Metadata: &model.NotificationEventDeploymentSucceeded{
+						Deployment: &model.Deployment{
+							Labels: map[string]string{
+								"team": "",
+							},
+						},
+					},
+				}: true,
+			},
+		},
 	}
 
 	for _, tc := range testcases {
@@ -500,6 +560,33 @@ func TestMatch(t *testing.T) {
 				got := matcher.Match(event)
 				assert.Equal(t, expected, got, event.Type.String())
 			}
+		})
+	}
+}
+
+func TestMatchEmptyLabelValue(t *testing.T) {
+	t.Parallel()
+
+	m := newMatcher(config.NotificationRoute{Labels: map[string]string{"region": ""}})
+	testcases := []struct {
+		name   string
+		labels map[string]string
+		match  bool
+	}{
+		{name: "missing label key", labels: map[string]string{"environment": "test"}, match: false},
+		{name: "explicitly empty label", labels: map[string]string{"region": ""}, match: true},
+		{name: "different value", labels: map[string]string{"region": "west"}, match: false},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			event := model.NotificationEvent{
+				Type: model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGERED,
+				Metadata: &model.NotificationEventDeploymentTriggered{
+					Deployment: &model.Deployment{Labels: tc.labels},
+				},
+			}
+			assert.Equal(t, tc.match, m.Match(event))
 		})
 	}
 }

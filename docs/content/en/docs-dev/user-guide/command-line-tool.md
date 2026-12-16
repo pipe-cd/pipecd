@@ -342,7 +342,7 @@ pipectl event register \
     --data=ghcr.io/pipe-cd/helloworld:v0.48.0
 ```
 
-See more on [usage of Event Watcher](./event-watcher.md).
+See more on [usage of Event Watcher](/docs-dev/user-guide/event-watcher/).
 
 ### Encrypting the data you want to use when deploying
 
@@ -463,6 +463,6 @@ Restoring is a two-step process, because the control plane validates that each a
 
 Disabled applications from the source are restored and immediately re-disabled on the target to preserve their original status.
 
-### You want more?
+### Request a new command
 
 We always want to add more needed commands into pipectl. Please let us know what command you want to add by creating issues in the [pipe-cd/pipecd](https://github.com/pipe-cd/pipecd/issues) repository. We also welcome your pull request to add the command.

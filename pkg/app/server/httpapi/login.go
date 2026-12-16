@@ -151,6 +151,6 @@ func (h *authHandler) handleStaticAdminLogin(w http.ResponseWriter, r *http.Requ
 		zap.String("project-id", projectID),
 		zap.String("project-role", model.BuiltinRBACRoleAdmin.String()),
 	)
-	http.SetCookie(w, makeTokenCookie(signedToken, h.secureCookie))
+	h.setTokenCookie(w, signedToken)
 	http.Redirect(w, r, rootPath, http.StatusFound)
 }
