@@ -77,13 +77,15 @@ func TestGetLivestate_UsesDeployTargetOfApplication(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
 
 	// One plugin serves the applications of all its deploy targets.
+	// The registry caches the clients by name for the whole process, so the names have the address of
+	// this test's server. Otherwise "go test -count=2" would get clients for a server that is closed.
 	plugin := &ECSLivestatePlugin{}
 	dev := &sdk.DeployTarget[ecsconfig.ECSDeployTargetConfig]{
-		Name:   "livestate-test-dev",
+		Name:   "dev-" + server.URL,
 		Config: ecsconfig.ECSDeployTargetConfig{Region: "us-east-1"},
 	}
 	prod := &sdk.DeployTarget[ecsconfig.ECSDeployTargetConfig]{
-		Name:   "livestate-test-prod",
+		Name:   "prod-" + server.URL,
 		Config: ecsconfig.ECSDeployTargetConfig{Region: "us-west-2"},
 	}
 
