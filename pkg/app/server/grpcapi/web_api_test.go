@@ -15,17 +15,29 @@
 package grpcapi
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
+	"github.com/pipe-cd/pipecd/pkg/app/server/service/webservice"
 	"github.com/pipe-cd/pipecd/pkg/cache"
 	"github.com/pipe-cd/pipecd/pkg/cache/cachetest"
 	"github.com/pipe-cd/pipecd/pkg/datastore"
 	"github.com/pipe-cd/pipecd/pkg/datastore/datastoretest"
+	"github.com/pipe-cd/pipecd/pkg/jwt"
 	"github.com/pipe-cd/pipecd/pkg/model"
+	"github.com/pipe-cd/pipecd/pkg/rpc/rpcauth"
 )
 
 func TestValidateAppBelongsToProject(t *testing.T) {
@@ -385,4 +397,344 @@ func TestValidateApprover(t *testing.T) {
 			assert.Equal(t, tt.wantErr, err != nil)
 		})
 	}
+}
+
+type stubJWTVerifier struct {
+	claims *jwt.Claims
+}
+
+func (v stubJWTVerifier) Verify(string) (*jwt.Claims, error) {
+	return v.claims, nil
+}
+
+type allowAllAuthorizer struct{}
+
+func (allowAllAuthorizer) Authorize(context.Context, string, model.Role) bool {
+	return true
+}
+
+func contextWithProjectClaims(t *testing.T, projectID string) context.Context {
+	t.Helper()
+	interceptor := rpcauth.JWTUnaryServerInterceptor(
+		stubJWTVerifier{claims: &jwt.Claims{Role: model.Role{ProjectId: projectID}}},
+		allowAllAuthorizer{},
+		zap.NewNop(),
+	)
+	inCtx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("cookie", jwt.SignedTokenKey+"=test"))
+	var outCtx context.Context
+	_, err := interceptor(inCtx, nil, &grpc.UnaryServerInfo{FullMethod: "/test"}, func(ctx context.Context, _ any) (any, error) {
+		outCtx = ctx
+		return nil, nil
+	})
+	require.NoError(t, err)
+	return outCtx
+}
+
+func encodeTestDeploymentCursor(d *model.Deployment) string {
+	b, _ := json.Marshal(map[string]any{
+		"UpdatedAt": d.UpdatedAt,
+		"Id":        d.Id,
+	})
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func decodeTestDeploymentCursor(t *testing.T, cursor string) (int64, string) {
+	t.Helper()
+	raw, err := base64.StdEncoding.DecodeString(cursor)
+	require.NoError(t, err)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(raw, &m))
+	updatedAt, ok := m["UpdatedAt"].(float64)
+	require.True(t, ok, "cursor missing UpdatedAt")
+	id, ok := m["Id"].(string)
+	require.True(t, ok, "cursor missing Id")
+	return int64(updatedAt), id
+}
+
+func testDeployment(id string, updatedAt int64, labels map[string]string) *model.Deployment {
+	return &model.Deployment{
+		Id:        id,
+		ProjectId: "project-1",
+		UpdatedAt: updatedAt,
+		Labels:    labels,
+	}
+}
+
+func deploymentIDs(ds []*model.Deployment) []string {
+	ids := make([]string, 0, len(ds))
+	for _, d := range ds {
+		ids = append(ids, d.Id)
+	}
+	return ids
+}
+
+func TestWebAPI_ListDeploymentsWithLabels(t *testing.T) {
+	t.Parallel()
+
+	ctx := contextWithProjectClaims(t, "project-1")
+	match := map[string]string{"env": "prod"}
+	noMatch := map[string]string{"env": "dev"}
+
+	newPagedStore := func(t *testing.T, all []*model.Deployment) (*datastoretest.MockDeploymentStore, *int) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		store := datastoretest.NewMockDeploymentStore(ctrl)
+		calls := 0
+		store.EXPECT().List(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+			func(_ context.Context, opts datastore.ListOptions) ([]*model.Deployment, string, error) {
+				calls++
+				start := 0
+				if opts.Cursor != "" {
+					cursorUpdatedAt, cursorID := decodeTestDeploymentCursor(t, opts.Cursor)
+					start = len(all)
+					for i, d := range all {
+						if d.UpdatedAt < cursorUpdatedAt || (d.UpdatedAt == cursorUpdatedAt && d.Id > cursorID) {
+							start = i
+							break
+						}
+					}
+				}
+				if start >= len(all) {
+					return []*model.Deployment{}, "", nil
+				}
+				end := len(all)
+				if opts.Limit > 0 && start+opts.Limit < end {
+					end = start + opts.Limit
+				}
+				page := all[start:end]
+				return page, encodeTestDeploymentCursor(page[len(page)-1]), nil
+			},
+		)
+		return store, &calls
+	}
+
+	t.Run("mid-page limit stops at pageSize and resumes without gaps or duplicates", func(t *testing.T) {
+		t.Parallel()
+
+		all := []*model.Deployment{
+			testDeployment("d1", 106, match),
+			testDeployment("d2", 105, noMatch),
+			testDeployment("d3", 104, noMatch),
+			testDeployment("d4", 103, match),
+			testDeployment("d5", 102, match),
+			testDeployment("d6", 101, match),
+		}
+		store, _ := newPagedStore(t, all)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		req := &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         3,
+			PageMinUpdatedAt: 100,
+		}
+		page1, err := api.ListDeployments(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d1", "d4", "d5"}, deploymentIDs(page1.Deployments))
+		assert.Equal(t, encodeTestDeploymentCursor(all[4]), page1.Cursor)
+
+		req.Cursor = page1.Cursor
+		page2, err := api.ListDeployments(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d6"}, deploymentIDs(page2.Deployments))
+	})
+
+	t.Run("mid-page limit at page_min_updated_at tie preserves remaining match", func(t *testing.T) {
+		t.Parallel()
+
+		all := []*model.Deployment{
+			testDeployment("d1", 120, match),
+			testDeployment("d2", 110, noMatch),
+			testDeployment("d3", 100, match),
+			testDeployment("d4", 100, match),
+		}
+		store, _ := newPagedStore(t, all)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		req := &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         2,
+			PageMinUpdatedAt: 100,
+		}
+		page1, err := api.ListDeployments(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d1", "d3"}, deploymentIDs(page1.Deployments))
+		assert.Equal(t, encodeTestDeploymentCursor(all[2]), page1.Cursor)
+
+		req.Cursor = page1.Cursor
+		page2, err := api.ListDeployments(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d4"}, deploymentIDs(page2.Deployments))
+	})
+
+	t.Run("pageSize match on last element of datastore page keeps datastore cursor verbatim", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		store := datastoretest.NewMockDeploymentStore(ctrl)
+		gomock.InOrder(
+			store.EXPECT().List(gomock.Any(), gomock.Any()).Return([]*model.Deployment{
+				testDeployment("d1", 104, match),
+				testDeployment("d2", 103, noMatch),
+			}, "cursor-page-1", nil),
+			store.EXPECT().List(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, opts datastore.ListOptions) ([]*model.Deployment, string, error) {
+					assert.Equal(t, "cursor-page-1", opts.Cursor)
+					return []*model.Deployment{
+						testDeployment("d3", 102, noMatch),
+						testDeployment("d4", 101, match),
+					}, "cursor-page-2", nil
+				},
+			),
+		)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		resp, err := api.ListDeployments(ctx, &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         2,
+			PageMinUpdatedAt: 100,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d1", "d4"}, deploymentIDs(resp.Deployments))
+		assert.Equal(t, "cursor-page-2", resp.Cursor)
+	})
+
+	t.Run("sparse matches ending on short page stop without an extra store query", func(t *testing.T) {
+		t.Parallel()
+
+		all := []*model.Deployment{
+			testDeployment("d1", 105, match),
+			testDeployment("d2", 104, noMatch),
+			testDeployment("d3", 103, noMatch),
+			testDeployment("d4", 102, noMatch),
+			testDeployment("d5", 101, noMatch),
+		}
+		store, calls := newPagedStore(t, all)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		resp, err := api.ListDeployments(ctx, &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         2,
+			PageMinUpdatedAt: 100,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d1"}, deploymentIDs(resp.Deployments))
+		assert.Equal(t, encodeTestDeploymentCursor(all[4]), resp.Cursor)
+		assert.Equal(t, 3, *calls)
+	})
+
+	t.Run("mid-page limit on short follow-up page preserves remaining match", func(t *testing.T) {
+		t.Parallel()
+
+		all := []*model.Deployment{
+			testDeployment("d1", 105, match),
+			testDeployment("d2", 104, match),
+			testDeployment("d3", 103, noMatch),
+			testDeployment("d4", 102, match),
+			testDeployment("d5", 101, match),
+		}
+		store, _ := newPagedStore(t, all)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		req := &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         3,
+			PageMinUpdatedAt: 100,
+		}
+		page1, err := api.ListDeployments(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d1", "d2", "d4"}, deploymentIDs(page1.Deployments))
+		assert.Equal(t, encodeTestDeploymentCursor(all[3]), page1.Cursor)
+
+		req.Cursor = page1.Cursor
+		page2, err := api.ListDeployments(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d5"}, deploymentIDs(page2.Deployments))
+	})
+
+	t.Run("full page with empty cursor terminates instead of looping", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		store := datastoretest.NewMockDeploymentStore(ctrl)
+		store.EXPECT().List(gomock.Any(), gomock.Any()).Times(1).Return([]*model.Deployment{
+			testDeployment("d1", 102, noMatch),
+			testDeployment("d2", 101, noMatch),
+		}, "", nil)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		resp, err := api.ListDeployments(ctx, &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         2,
+			PageMinUpdatedAt: 100,
+		})
+		require.NoError(t, err)
+		assert.Empty(t, resp.Deployments)
+		assert.Empty(t, resp.Cursor)
+	})
+
+	t.Run("all matches on first page make a single store query", func(t *testing.T) {
+		t.Parallel()
+
+		all := []*model.Deployment{
+			testDeployment("d1", 103, match),
+			testDeployment("d2", 102, match),
+			testDeployment("d3", 101, match),
+		}
+		store, calls := newPagedStore(t, all)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		resp, err := api.ListDeployments(ctx, &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         2,
+			PageMinUpdatedAt: 100,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d1", "d2"}, deploymentIDs(resp.Deployments))
+		assert.Equal(t, encodeTestDeploymentCursor(all[1]), resp.Cursor)
+		assert.Equal(t, 1, *calls)
+	})
+
+	t.Run("zero pageSize returns all matching deployments from the single query", func(t *testing.T) {
+		t.Parallel()
+
+		all := []*model.Deployment{
+			testDeployment("d1", 103, match),
+			testDeployment("d2", 102, noMatch),
+			testDeployment("d3", 101, match),
+		}
+		store, calls := newPagedStore(t, all)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		resp, err := api.ListDeployments(ctx, &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         0,
+			PageMinUpdatedAt: 100,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"d1", "d3"}, deploymentIDs(resp.Deployments))
+		assert.Equal(t, 1, *calls)
+	})
+
+	t.Run("follow-up store error returns gRPC internal error", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		store := datastoretest.NewMockDeploymentStore(ctrl)
+		gomock.InOrder(
+			store.EXPECT().List(gomock.Any(), gomock.Any()).Return([]*model.Deployment{
+				testDeployment("d1", 103, match),
+				testDeployment("d2", 102, noMatch),
+			}, "cursor-page-1", nil),
+			store.EXPECT().List(gomock.Any(), gomock.Any()).Return(nil, "", errors.New("boom")),
+		)
+		api := &WebAPI{deploymentStore: store, logger: zap.NewNop()}
+
+		resp, err := api.ListDeployments(ctx, &webservice.ListDeploymentsRequest{
+			Options:          &webservice.ListDeploymentsRequest_Options{Labels: match},
+			PageSize:         2,
+			PageMinUpdatedAt: 100,
+		})
+		assert.Nil(t, resp)
+		assert.Equal(t, codes.Internal, status.Code(err))
+	})
 }
