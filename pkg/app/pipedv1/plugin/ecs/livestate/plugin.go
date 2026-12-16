@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -37,47 +36,9 @@ const (
 	resourceTypeTask    = "ECS:Task"
 )
 
-var (
-	_ sdk.LivestatePlugin[ecsconfig.ECSPluginConfig, ecsconfig.ECSDeployTargetConfig, ecsconfig.ECSApplicationSpec] = (*ECSLivestatePlugin)(nil)
-	_ sdk.Initializer[ecsconfig.ECSPluginConfig, ecsconfig.ECSDeployTargetConfig]                                   = (*ECSLivestatePlugin)(nil)
-)
+var _ sdk.LivestatePlugin[ecsconfig.ECSPluginConfig, ecsconfig.ECSDeployTargetConfig, ecsconfig.ECSApplicationSpec] = (*ECSLivestatePlugin)(nil)
 
-type ECSLivestatePlugin struct {
-	fetcher     *ECSFetcher
-	initialized sync.Once
-}
-
-func (p *ECSLivestatePlugin) Initialize(
-	ctx context.Context,
-	input *sdk.InitializeInput[ecsconfig.ECSPluginConfig, ecsconfig.ECSDeployTargetConfig],
-) error {
-	var err error
-	p.initialized.Do(func() {
-		if len(input.DeployTargets) != 1 {
-			err = fmt.Errorf("only 1 deploy target is allowed but got %d", len(input.DeployTargets))
-			return
-		}
-		var (
-			dtName   string
-			dtConfig ecsconfig.ECSDeployTargetConfig
-			client   provider.Client
-		)
-		for name, cfg := range input.DeployTargets {
-			dtName = name
-			dtConfig = cfg.Config
-		}
-
-		client, err = provider.DefaultRegistry().Client(dtName, dtConfig)
-		if err != nil {
-			return
-		}
-
-		p.fetcher = &ECSFetcher{
-			client: client,
-		}
-	})
-	return err
-}
+type ECSLivestatePlugin struct{}
 
 // GetLivestate returns the current live state of the ECS application and whether it is in sync with the desired state declared in Git
 func (p *ECSLivestatePlugin) GetLivestate(
@@ -128,10 +89,22 @@ func (p *ECSLivestatePlugin) GetLivestate(
 		return nil, fmt.Errorf("failed to parse service definition: %w", err)
 	}
 
+	// The plugin can have many deploy targets, but an ECS application is deployed to only one of them.
+	if len(deployTargets) != 1 {
+		return nil, fmt.Errorf("only 1 deploy target is allowed but got %d", len(deployTargets))
+	}
+	deployTarget := deployTargets[0]
+
+	client, err := provider.DefaultRegistry().Client(deployTarget.Name, deployTarget.Config)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get ECS client for deploy target %s: %w", deployTarget.Name, err)
+	}
+	fetcher := &ECSFetcher{client: client}
+
 	// Fetch the live state from AWS, an error here (for example network issue, permission denied, ...)
 	// is surfaced as OUT_OF_SYNC rather than a hard error
 	// so the UI can still display something meaningful instead of going blank
-	result, err := p.fetcher.FetchResources(ctx, desiredService)
+	result, err := fetcher.FetchResources(ctx, desiredService)
 	if err != nil {
 		return &sdk.GetLivestateResponse{
 			SyncState: sdk.ApplicationSyncState{
@@ -141,13 +114,11 @@ func (p *ECSLivestatePlugin) GetLivestate(
 		}, nil
 	}
 
-	deployTargetName := deployTargets[0].Name
-
 	// Build the response by converting raw AWS objects into SDK resource states and
 	// computing the sync verdict against the current Git commit
 	return &sdk.GetLivestateResponse{
 		LiveState: sdk.ApplicationLiveState{
-			Resources: buildResourceStates(result, deployTargetName),
+			Resources: buildResourceStates(result, deployTarget.Name),
 		},
 		SyncState: computeSyncState(result, desiredService, input.Request.DeploymentSource.CommitHash),
 	}, nil
