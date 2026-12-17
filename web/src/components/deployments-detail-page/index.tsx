@@ -4,7 +4,7 @@ import { useParams } from "react-router-dom";
 import { DeploymentDetail } from "./deployment-detail";
 import { LogViewer } from "./log-viewer";
 import { Pipeline } from "./pipeline";
-import { Deployment } from "pipecd/web/model/deployment_pb";
+import { Deployment, StageStatus } from "pipecd/web/model/deployment_pb";
 import { useGetDeploymentById } from "~/queries/deployment/use-get-deployment-by-id";
 import { useGetStageLogs } from "~/queries/stage-logs/use-get-stage-logs";
 import { isDeploymentRunning } from "~/utils/is-deployment-running";
@@ -59,6 +59,13 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
       ? manualSelection.stageInfo
       : defaultActiveStageInfo;
 
+  const activeStage = useMemo(() => {
+    return (
+      deployment?.stagesList.find((s) => s.id === activeStageInfo?.stageId) ??
+      null
+    );
+  }, [deployment, activeStageInfo]);
+
   const { data: stageLogs } = useGetStageLogs(
     {
       deployment: deployment ?? ({} as Deployment.AsObject),
@@ -72,7 +79,10 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
           ? LOG_FETCH_INTERVAL
           : false;
       },
-      enabled: !!deployment && !!activeStageInfo?.stageId,
+      enabled:
+        !!deployment &&
+        !!activeStage &&
+        activeStage.status !== StageStatus.STAGE_NOT_STARTED_YET,
       placeholderData: {
         stageId: activeStageInfo?.stageId ?? "",
         deploymentId: deployment?.id ?? "",
@@ -108,13 +118,6 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
     setManualSelection(null);
   }, [deploymentId]);
 
-  const activeStage = useMemo(() => {
-    return (
-      deployment?.stagesList.find((s) => s.id === activeStageInfo?.stageId) ??
-      null
-    );
-  }, [deployment, activeStageInfo]);
-
   return (
     <Box
       sx={{
@@ -137,6 +140,7 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
         <Pipeline
           deployment={deployment}
           activeStageInfo={activeStageInfo}
+          defaultActiveStageId={defaultActiveStageInfo?.stageId}
           changeActiveStage={changeActiveStage}
         />
       </Box>

@@ -43,11 +43,13 @@ const makeRunningDeployment = (
   id: string,
   stages: Deployment.AsObject["stagesList"],
   updatedAt: number,
-  status: DeploymentStatus = DeploymentStatus.DEPLOYMENT_RUNNING
+  status: DeploymentStatus = DeploymentStatus.DEPLOYMENT_RUNNING,
+  statusReason = `poll-at-${updatedAt}`
 ): Deployment.AsObject => ({
   ...dummyDeployment,
   id,
   status,
+  statusReason,
   stagesList: stages,
   updatedAt,
   completedAt: 0,
@@ -57,21 +59,29 @@ const setupPollingHandlers = (
   getDeployment: () => Deployment.AsObject
 ): {
   getPollCount: () => number;
-  triggerDeploymentPoll: () => Promise<void>;
+  triggerDeploymentPoll: (expectedStatusReason: string) => Promise<void>;
 } => {
   let polls = 0;
   const realSetInterval = global.setInterval.bind(global);
-  const pollCallbacks = new Set<() => void>();
+  const realClearInterval = global.clearInterval.bind(global);
+  const pollCallbacks = new Map<unknown, () => void>();
   jest.spyOn(global, "setInterval").mockImplementation(((
     handler: (...args: unknown[]) => void,
     timeout?: number,
     ...args: unknown[]
   ) => {
+    const id = realSetInterval(handler, timeout, ...args);
     if (timeout === 4000 && typeof handler === "function") {
-      pollCallbacks.add(() => handler(...args));
+      pollCallbacks.set(id, () => handler(...args));
     }
-    return realSetInterval(handler, timeout, ...args);
+    return id;
   }) as typeof setInterval);
+  jest.spyOn(global, "clearInterval").mockImplementation(((id?: unknown) => {
+    if (id !== undefined) {
+      pollCallbacks.delete(id);
+    }
+    realClearInterval(id as Parameters<typeof clearInterval>[0]);
+  }) as typeof clearInterval);
 
   server.use(
     createHandler<GetDeploymentResponse>("/GetDeployment", () => {
@@ -98,21 +108,19 @@ const setupPollingHandlers = (
 
   return {
     getPollCount: () => polls,
-    triggerDeploymentPoll: async () => {
+    triggerDeploymentPoll: async (expectedStatusReason: string) => {
       const before = polls;
       await waitFor(() => {
         expect(pollCallbacks.size).toBeGreaterThan(0);
       });
+      const activeCallbacks = Array.from(pollCallbacks.values());
       await act(async () => {
-        pollCallbacks.forEach((cb) => {
-          if (typeof cb === "function") {
-            cb();
-          }
-        });
+        activeCallbacks.forEach((cb) => cb());
       });
       await waitFor(() => {
         expect(polls).toBeGreaterThan(before);
       });
+      await screen.findByText(expectedStatusReason);
     },
   };
 };
@@ -183,10 +191,7 @@ describe("DeploymentDetailPage", () => {
       [stage1, stage2, stage3],
       104
     );
-    await triggerDeploymentPoll();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await triggerDeploymentPoll("poll-at-104");
     expect(
       within(screen.getByTestId("log-viewer")).getByText("K8S_CANARY_ROLLOUT")
     ).toBeInTheDocument();
@@ -201,13 +206,8 @@ describe("DeploymentDetailPage", () => {
       ],
       108
     );
-    await triggerDeploymentPoll();
-    await waitFor(() => {
-      expect(screen.getByText("K8S_CANARY_CLEAN")).toBeInTheDocument();
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await triggerDeploymentPoll("poll-at-108");
+    expect(screen.getByText("K8S_CANARY_CLEAN")).toBeInTheDocument();
     expect(
       within(screen.getByTestId("log-viewer")).getByText("K8S_CANARY_ROLLOUT")
     ).toBeInTheDocument();
@@ -245,7 +245,7 @@ describe("DeploymentDetailPage", () => {
       ],
       104
     );
-    await triggerDeploymentPoll();
+    await triggerDeploymentPoll("poll-at-104");
     await waitFor(() => {
       expect(
         within(screen.getByTestId("log-viewer")).getByText(
@@ -314,7 +314,7 @@ describe("DeploymentDetailPage", () => {
       ],
       104
     );
-    await triggerDeploymentPoll();
+    await triggerDeploymentPoll("poll-at-104");
     await waitFor(() => {
       expect(
         within(screen.getByTestId("log-viewer")).getByText("K8S_CANARY_CLEAN")
@@ -346,7 +346,7 @@ describe("DeploymentDetailPage", () => {
       [{ ...stage1, status: StageStatus.STAGE_RUNNING }],
       104
     );
-    await triggerDeploymentPoll();
+    await triggerDeploymentPoll("poll-at-104");
     await waitFor(() => {
       expect(
         within(screen.getByTestId("log-viewer")).getByText("K8S_CANARY_ROLLOUT")
@@ -387,10 +387,7 @@ describe("DeploymentDetailPage", () => {
       ],
       104
     );
-    await triggerDeploymentPoll();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await triggerDeploymentPoll("poll-at-104");
     expect(screen.queryByTestId("log-viewer")).not.toBeInTheDocument();
   });
 
@@ -537,7 +534,7 @@ describe("DeploymentDetailPage", () => {
       ],
       104
     );
-    await triggerDeploymentPoll();
+    await triggerDeploymentPoll("poll-at-104");
 
     current = makeRunningDeployment(
       "dep-upcoming-1",
@@ -548,13 +545,127 @@ describe("DeploymentDetailPage", () => {
       ],
       108
     );
-    await triggerDeploymentPoll();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await triggerDeploymentPoll("poll-at-108");
 
     expect(
       within(screen.getByTestId("log-viewer")).getByText("K8S_TRAFFIC_ROUTING")
     ).toBeInTheDocument();
+  });
+
+  test("fetches logs when a pinned upcoming stage first appears finished on the final poll", async () => {
+    const stage1 = createPipelineStage({
+      index: 0,
+      name: "K8S_CANARY_ROLLOUT",
+      requiresList: [],
+      status: StageStatus.STAGE_RUNNING,
+    });
+    const stage2 = createPipelineStage({
+      index: 1,
+      name: "K8S_CANARY_CLEAN",
+      requiresList: [stage1.id],
+      status: StageStatus.STAGE_NOT_STARTED_YET,
+    });
+
+    let current = makeRunningDeployment(
+      "dep-final-log-1",
+      [stage1, stage2],
+      100
+    );
+    const { triggerDeploymentPoll } = setupPollingHandlers(() => current);
+
+    renderPage("/deployments/dep-final-log-1");
+
+    await screen.findByTestId("log-viewer");
+    fireEvent.click(screen.getByText("K8S_CANARY_CLEAN"));
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("log-viewer")).getByText("K8S_CANARY_CLEAN")
+      ).toBeInTheDocument();
+    });
+
+    current = makeRunningDeployment(
+      "dep-final-log-1",
+      [
+        { ...stage1, status: StageStatus.STAGE_SUCCESS },
+        { ...stage2, status: StageStatus.STAGE_SUCCESS },
+      ],
+      104,
+      DeploymentStatus.DEPLOYMENT_SUCCESS
+    );
+    await triggerDeploymentPoll("poll-at-104");
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("log-viewer")).getByText(
+          new RegExp(`log-for:.*${stage2.id}`)
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
+  test("resumes following default progression and opens approval dialog when clicking default approval stage", async () => {
+    const stage1 = createPipelineStage({
+      index: 0,
+      name: "K8S_CANARY_ROLLOUT",
+      requiresList: [],
+      status: StageStatus.STAGE_SUCCESS,
+    });
+    const stage2 = createPipelineStage({
+      index: 1,
+      name: "WAIT_APPROVAL",
+      requiresList: [stage1.id],
+      status: StageStatus.STAGE_RUNNING,
+    });
+    const stage3 = createPipelineStage({
+      index: 2,
+      name: "K8S_CANARY_CLEAN",
+      requiresList: [stage2.id],
+      status: StageStatus.STAGE_NOT_STARTED_YET,
+    });
+
+    let current = makeRunningDeployment(
+      "dep-approval-1",
+      [stage1, stage2, stage3],
+      100
+    );
+    const { triggerDeploymentPoll } = setupPollingHandlers(() => current);
+
+    renderPage("/deployments/dep-approval-1");
+
+    const logViewer = await screen.findByTestId("log-viewer");
+    expect(within(logViewer).getByText("WAIT_APPROVAL")).toBeInTheDocument();
+
+    // Pin to an earlier stage.
+    fireEvent.click(screen.getByText("K8S_CANARY_ROLLOUT"));
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("log-viewer")).getByText("K8S_CANARY_ROLLOUT")
+      ).toBeInTheDocument();
+    });
+
+    // Click the running default approval stage: dialog opens and viewer resumes following.
+    fireEvent.click(screen.getByText("WAIT_APPROVAL"));
+    expect(await screen.findByText("Approve stage")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("log-viewer")).getByText("WAIT_APPROVAL")
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "CANCEL" }));
+    current = makeRunningDeployment(
+      "dep-approval-1",
+      [
+        stage1,
+        { ...stage2, status: StageStatus.STAGE_SUCCESS },
+        { ...stage3, status: StageStatus.STAGE_RUNNING },
+      ],
+      104
+    );
+    await triggerDeploymentPoll("poll-at-104");
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("log-viewer")).getByText("K8S_CANARY_CLEAN")
+      ).toBeInTheDocument();
+    });
   });
 });
