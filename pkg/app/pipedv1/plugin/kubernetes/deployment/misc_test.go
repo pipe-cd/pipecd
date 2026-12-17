@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/provider"
 )
@@ -256,6 +258,96 @@ spec:
       targetPort: 8443
 `,
 		},
+		{
+			name: "fields that a ClusterIP service cannot have",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service
+  annotations:
+    service.beta.kubernetes.io/load-balancer-source-ranges: 10.0.0.0/8
+    example.com/team: web
+spec:
+  selector:
+    app: my-app
+  type: LoadBalancer
+  loadBalancerClass: example.com/internal
+  allocateLoadBalancerNodePorts: true
+  externalTrafficPolicy: Local
+  healthCheckNodePort: 32000
+  clusterIP: 10.0.0.50
+  clusterIPs:
+    - 10.0.0.50
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      nodePort: 30080
+    - name: https
+      port: 443
+      targetPort: 8443
+      nodePort: 30443
+`,
+			variantLabel: "pipecd.dev/variant",
+			variant:      "canary",
+			nameSuffix:   "canary",
+			expectYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service-canary
+  annotations:
+    example.com/team: web
+    pipecd.dev/resource-key: :Service::my-service-canary
+spec:
+  selector:
+    app: my-app
+    pipecd.dev/variant: canary
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+    - name: https
+      port: 443
+      targetPort: 8443
+`,
+		},
+		{
+			name: "headless service stays headless",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service
+spec:
+  selector:
+    app: my-app
+  clusterIP: None
+  ports:
+    - port: 80
+`,
+			variantLabel: "pipecd.dev/variant",
+			variant:      "baseline",
+			nameSuffix:   "baseline",
+			expectYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service-baseline
+  annotations:
+    pipecd.dev/resource-key: :Service::my-service-baseline
+spec:
+  selector:
+    app: my-app
+    pipecd.dev/variant: baseline
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 80
+`,
+		},
 	}
 
 	for _, tc := range testcases {
@@ -276,6 +368,109 @@ spec:
 				require.NoError(t, err)
 
 				assert.Equal(t, wantSvc, gotSvc)
+			}
+		})
+	}
+}
+
+// TestGenerateVariantServiceManifests_acceptedByAPIServer creates the original Service
+// and then its variant on a real API server, which validates the fields of each Service type.
+func TestGenerateVariantServiceManifests_acceptedByAPIServer(t *testing.T) {
+	t.Parallel()
+
+	testcases := []struct {
+		name      string
+		inputYAML string
+	}{
+		{
+			name: "NodePort with a fixed node port",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-port
+spec:
+  selector:
+    app: my-app
+  type: NodePort
+  ports:
+    - port: 80
+      targetPort: 8080
+      nodePort: 30080
+`,
+		},
+		{
+			name: "LoadBalancer",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: load-balancer
+  annotations:
+    service.beta.kubernetes.io/load-balancer-source-ranges: 10.0.0.0/8
+spec:
+  selector:
+    app: my-app
+  type: LoadBalancer
+  loadBalancerClass: example.com/internal
+  allocateLoadBalancerNodePorts: true
+  externalTrafficPolicy: Local
+  healthCheckNodePort: 32000
+  ports:
+    - port: 80
+      targetPort: 8080
+      nodePort: 30081
+`,
+		},
+		{
+			name: "fixed cluster IP",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: fixed-cluster-ip
+spec:
+  selector:
+    app: my-app
+  clusterIP: 10.0.0.10
+  ports:
+    - port: 80
+      targetPort: 8080
+`,
+		},
+		{
+			name: "headless",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: headless
+spec:
+  selector:
+    app: my-app
+  clusterIP: None
+  ports:
+    - port: 80
+      targetPort: 8080
+`,
+		},
+	}
+
+	client, err := kubernetes.NewForConfig(setupEnvTest(t))
+	require.NoError(t, err)
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			originals, err := provider.ParseManifests(tc.inputYAML)
+			require.NoError(t, err)
+			variants, err := generateVariantServiceManifests(originals, "pipecd.dev/variant", "canary", "canary")
+			require.NoError(t, err)
+
+			for _, m := range append(originals, variants...) {
+				service := &corev1.Service{}
+				require.NoError(t, m.ConvertToStructuredObject(service))
+				_, err := client.CoreV1().Services("default").Create(t.Context(), service, metav1.CreateOptions{})
+				require.NoError(t, err, "failed to create %s", m.Name())
 			}
 		})
 	}

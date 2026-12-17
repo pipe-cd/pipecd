@@ -119,6 +119,21 @@ func generateVariantServiceManifests(services []provider.Manifest, variantLabel,
 		s.Spec.ExternalIPs = nil
 		s.Spec.LoadBalancerIP = ""
 		s.Spec.LoadBalancerSourceRanges = nil
+		// The API server rejects a ClusterIP Service that has any of these.
+		s.Spec.LoadBalancerClass = nil
+		s.Spec.AllocateLoadBalancerNodePorts = nil
+		s.Spec.ExternalTrafficPolicy = ""
+		s.Spec.HealthCheckNodePort = 0
+		for i := range s.Spec.Ports {
+			s.Spec.Ports[i].NodePort = 0
+		}
+		delete(s.Annotations, corev1.AnnotationLoadBalancerSourceRangesKey)
+		// A fixed cluster IP is already used by the original Service.
+		// Keep "None" so that the variant of a headless Service is headless too.
+		if s.Spec.ClusterIP != corev1.ClusterIPNone {
+			s.Spec.ClusterIP = ""
+			s.Spec.ClusterIPs = nil
+		}
 	}
 
 	for _, m := range services {
