@@ -139,9 +139,10 @@ func (p *Provider) QueryPoints(ctx context.Context, query string, queryRange met
 			if len(point) < 2 || point[0] == nil || point[1] == nil {
 				return nil, fmt.Errorf("invalid response: invalid data point found")
 			}
-			// NOTE: A data point is assumed to be kind of like [unix-time, value].
+			// NOTE: Datadog returns pointlist timestamps in Unix milliseconds,
+			// whereas DataPoint.Timestamp stores Unix seconds.
 			out = append(out, metrics.DataPoint{
-				Timestamp: int64(*point[0]),
+				Timestamp: time.UnixMilli(int64(*point[0])).Unix(),
 				Value:     *point[1],
 			})
 		}

@@ -44,6 +44,7 @@ func TestProviderQueryPoints(t *testing.T) {
 		query         string
 		queryRange    metrics.QueryRange
 		want          []metrics.DataPoint
+		wantStrings   []string
 		wantErr       bool
 	}{
 		{
@@ -81,8 +82,8 @@ func TestProviderQueryPoints(t *testing.T) {
 						{
 							Length: toInt64Pointer(2),
 							Pointlist: [][]*float64{
-								{toFloat64Pointer(1600000000), toFloat64Pointer(0.1)},
-								{toFloat64Pointer(1600000001), toFloat64Pointer(0.2)},
+								{toFloat64Pointer(1600000000000), toFloat64Pointer(0.1)},
+								{toFloat64Pointer(1600000001000), toFloat64Pointer(0.2)},
 							},
 						},
 					},
@@ -99,6 +100,33 @@ func TestProviderQueryPoints(t *testing.T) {
 				{Timestamp: 1600000001, Value: 0.2},
 			},
 		},
+		{
+			name: "millisecond timestamp formats as expected UTC time",
+			queryResponse: queryResponse{
+				res: datadog.MetricsQueryResponse{
+					Series: []datadog.MetricsQueryMetadata{
+						{
+							Length: toInt64Pointer(1),
+							Pointlist: [][]*float64{
+								{toFloat64Pointer(1681683300000), toFloat64Pointer(2)},
+							},
+						},
+					},
+				},
+				httpStatus: http.StatusOK,
+			},
+			query: "foo",
+			queryRange: metrics.QueryRange{
+				From: time.Date(2023, time.April, 16, 22, 10, 0, 0, time.UTC),
+				To:   time.Date(2023, time.April, 16, 22, 20, 0, 0, time.UTC),
+			},
+			want: []metrics.DataPoint{
+				{Timestamp: 1681683300, Value: 2},
+			},
+			wantStrings: []string{
+				`timestamp: "2023-04-16 22:15:00 UTC", value: 2`,
+			},
+		},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -113,6 +141,9 @@ func TestProviderQueryPoints(t *testing.T) {
 			got, err := provider.QueryPoints(context.Background(), tc.query, tc.queryRange)
 			assert.Equal(t, tc.wantErr, err != nil)
 			assert.Equal(t, tc.want, got)
+			for i, wantStr := range tc.wantStrings {
+				assert.Equal(t, wantStr, got[i].String())
+			}
 		})
 	}
 }
