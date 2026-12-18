@@ -183,7 +183,7 @@ Because login happens in `Initialize`, it runs once at startup, not on every dep
 
 ![piped startup log adding the chart repository and logging in to the OCI registry, with helm pull failing before and succeeding after](/images/multicluster-part2-helm-oci-initialize.png)
 
-This login is the first step towards remote charts. Today the plugin renders local charts (`helmChart.path`). Rendering a chart straight from a repository or OCI registry through `helmChart.repository`, `name` and `version` is the follow-up work in [#7465](https://github.com/pipe-cd/pipecd/pull/7465), which reuses the login done here.
+This login is what makes remote charts possible. Besides local charts (`helmChart.path`), the plugin renders a chart straight from a repository or OCI registry through `helmChart.repository`, `name` and `version` ([#7465](https://github.com/pipe-cd/pipecd/pull/7465)), reusing the login done here.
 
 ---
 
@@ -338,7 +338,7 @@ To migrate, find and replace the stage names in your pipeline YAML:
 
 ## Where Things Stand
 
-The plugin now covers what the single-cluster plugin does for Kubernetes manifests, Kustomize and local Helm charts. It has six progressive delivery stages, per-stage cluster filtering, per-cluster status, plan preview, Helm/OCI login, config validation, health checks for all five workload types, better rollback, drift detection, and per-cluster settings. Helm charts from a chart repository or an OCI registry are the next step.
+The plugin now covers what the single-cluster plugin does for Kubernetes manifests, Kustomize and Helm charts. It has six progressive delivery stages, per-stage cluster filtering, per-cluster status, plan preview, Helm/OCI login, config validation, health checks for all five workload types, better rollback, drift detection, and per-cluster settings. Helm charts can come from the application directory, a chart repository or an OCI registry.
 
 The plugin is part of the open-source PipeCD project. Contributions are welcome.
 
