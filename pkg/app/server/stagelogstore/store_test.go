@@ -15,10 +15,22 @@
 package stagelogstore
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+	"go.uber.org/zap"
 
+	"github.com/pipe-cd/pipecd/pkg/cache"
+	"github.com/pipe-cd/pipecd/pkg/cache/cachetest"
+	"github.com/pipe-cd/pipecd/pkg/filestore/filestoretest"
 	"github.com/pipe-cd/pipecd/pkg/model"
 )
 
@@ -212,4 +224,89 @@ func TestMergeBlocks(t *testing.T) {
 			assert.Equal(t, tc.expected, actual)
 		})
 	}
+}
+
+func TestStoreLargeAndFailingLogs(t *testing.T) {
+	bigBlock := &model.LogBlock{
+		Index:     1,
+		Log:       strings.Repeat("x", bufio.MaxScanTokenSize+1024),
+		Severity:  model.LogSeverity_INFO,
+		CreatedAt: 1590499431,
+	}
+	tailBlock := &model.LogBlock{
+		Index:     2,
+		Log:       "done",
+		Severity:  model.LogSeverity_SUCCESS,
+		CreatedAt: 1590499432,
+	}
+	completeContent := marshalLogBlock(t, bigBlock) + "\n" + marshalLogBlock(t, tailBlock) + "\nEOL"
+	readErr := errors.New("read failed")
+	const (
+		depID        = "dep-1"
+		stageID      = "stage-1"
+		retriedCount = int32(0)
+	)
+	path := stageLogPath(depID, stageID, retriedCount)
+	key := cacheKey(depID, stageID, retriedCount)
+
+	t.Run("AppendLogsFromLastCheckpoint rejects overwrite when completed log has block over 64 KiB", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockFS := filestoretest.NewMockStore(ctrl)
+		mockCache := cachetest.NewMockCache(ctrl)
+		mockFS.EXPECT().GetReader(context.TODO(), path).Return(io.NopCloser(strings.NewReader(completeContent)), nil)
+
+		s := NewStore(mockFS, mockCache, zap.NewNop())
+		err := s.AppendLogsFromLastCheckpoint(context.TODO(), depID, stageID, retriedCount, []*model.LogBlock{{Index: 3, Log: "late"}}, false)
+		assert.ErrorIs(t, err, ErrAlreadyCompleted)
+	})
+
+	t.Run("AppendLogsFromLastCheckpoint aborts on filestore read error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockFS := filestoretest.NewMockStore(ctrl)
+		mockCache := cachetest.NewMockCache(ctrl)
+		r := &failingReader{data: marshalLogBlock(t, tailBlock) + "\n", err: readErr}
+		mockFS.EXPECT().GetReader(context.TODO(), path).Return(io.NopCloser(r), nil)
+
+		s := NewStore(mockFS, mockCache, zap.NewNop())
+		err := s.AppendLogsFromLastCheckpoint(context.TODO(), depID, stageID, retriedCount, []*model.LogBlock{{Index: 3, Log: "new"}}, false)
+		assert.ErrorIs(t, err, readErr)
+	})
+
+	t.Run("FetchLogs returns and caches complete log with block over 64 KiB", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockFS := filestoretest.NewMockStore(ctrl)
+		mockCache := cachetest.NewMockCache(ctrl)
+		mockCache.EXPECT().Get(key).Return(nil, cache.ErrNotFound)
+		mockFS.EXPECT().GetReader(context.TODO(), path).Return(io.NopCloser(strings.NewReader(completeContent)), nil)
+		var cached logFragment
+		mockCache.EXPECT().Put(key, gomock.Any()).DoAndReturn(func(_ string, data any) error {
+			return json.Unmarshal(data.([]byte), &cached)
+		})
+
+		s := NewStore(mockFS, mockCache, zap.NewNop())
+		blocks, completed, err := s.FetchLogs(context.TODO(), depID, stageID, retriedCount, 0)
+		require.NoError(t, err)
+		assert.True(t, completed)
+		assert.Equal(t, []*model.LogBlock{bigBlock, tailBlock}, blocks)
+		assert.Equal(t, logFragment{Blocks: []*model.LogBlock{bigBlock, tailBlock}, Completed: true}, cached)
+	})
+
+	t.Run("FetchLogs does not cache on filestore read error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockFS := filestoretest.NewMockStore(ctrl)
+		mockCache := cachetest.NewMockCache(ctrl)
+		mockCache.EXPECT().Get(key).Return(nil, cache.ErrNotFound)
+		r := &failingReader{data: marshalLogBlock(t, tailBlock) + "\n", err: readErr}
+		mockFS.EXPECT().GetReader(context.TODO(), path).Return(io.NopCloser(r), nil)
+
+		s := NewStore(mockFS, mockCache, zap.NewNop())
+		blocks, completed, err := s.FetchLogs(context.TODO(), depID, stageID, retriedCount, 0)
+		assert.ErrorIs(t, err, readErr)
+		assert.Nil(t, blocks)
+		assert.False(t, completed)
+	})
 }
