@@ -47,7 +47,10 @@ func (p *Plugin) executeK8sMultiCanaryRolloutStage(ctx context.Context, input *s
 		}
 	}
 
-	targets := filterStageTargets(buildStageTargets(lp, dts, cfg.Spec.Input.MultiTargets), stageCfg.MultiTargets)
+	targets, ok := resolveStageTargets(lp, dts, cfg.Spec.Input.MultiTargets, stageCfg.MultiTargets)
+	if !ok {
+		return sdk.StageStatusFailure, nil
+	}
 	return runOnTargets(ctx, lp, targets, func(ctx context.Context, dt *sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], mt *kubeconfig.KubernetesMultiTarget) sdk.StageStatus {
 		lp.Infof("Start canary rollout for target %s", dt.Name)
 		return p.canaryRollout(ctx, input, dt, mt, stageCfg)
@@ -326,28 +329,10 @@ func (p *Plugin) executeK8sMultiCanaryCleanStage(ctx context.Context, input *sdk
 		}
 	}
 
-	deployTargetMap := make(map[string]*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], len(dts))
-	for _, dt := range dts {
-		deployTargetMap[dt.Name] = dt
+	targetConfigs, ok := resolveStageTargets(lp, dts, cfg.Spec.Input.MultiTargets, stageCfg.MultiTargets)
+	if !ok {
+		return sdk.StageStatusFailure
 	}
-
-	targetConfigs := make([]stageTarget, 0, len(dts))
-	if len(cfg.Spec.Input.MultiTargets) == 0 {
-		for _, dt := range dts {
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt})
-		}
-	} else {
-		for _, mt := range cfg.Spec.Input.MultiTargets {
-			dt, ok := deployTargetMap[mt.Target.Name]
-			if !ok {
-				lp.Infof("Ignore multi target '%s': not matched any deployTarget", mt.Target.Name)
-				continue
-			}
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt, multiTarget: &mt})
-		}
-	}
-
-	targetConfigs = filterStageTargets(targetConfigs, stageCfg.MultiTargets)
 
 	var eg errgroup.Group
 	for _, tc := range targetConfigs {

@@ -92,28 +92,10 @@ func (p *Plugin) executeK8sMultiTrafficRoutingStagePodSelector(
 
 	lp.Infof("Routing traffic to %s variant (%s)", targetVariant, stageCfg.DisplayString())
 
-	deployTargetMap := make(map[string]*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], len(dts))
-	for _, dt := range dts {
-		deployTargetMap[dt.Name] = dt
+	targetConfigs, ok := resolveStageTargets(lp, dts, cfg.Spec.Input.MultiTargets, stageCfg.MultiTargets)
+	if !ok {
+		return sdk.StageStatusFailure, nil
 	}
-
-	targetConfigs := make([]stageTarget, 0, len(dts))
-	if len(cfg.Spec.Input.MultiTargets) == 0 {
-		for _, dt := range dts {
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt})
-		}
-	} else {
-		for _, mt := range cfg.Spec.Input.MultiTargets {
-			dt, ok := deployTargetMap[mt.Target.Name]
-			if !ok {
-				lp.Infof("Ignore multi target '%s': not matched any deployTarget", mt.Target.Name)
-				continue
-			}
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt, multiTarget: &mt})
-		}
-	}
-
-	targetConfigs = filterStageTargets(targetConfigs, stageCfg.MultiTargets)
 
 	type targetResult struct {
 		name   string
@@ -236,28 +218,10 @@ func (p *Plugin) executeK8sMultiTrafficRoutingStageIstio(
 	primaryPercent, canaryPercent, baselinePercent := stageCfg.Percentages()
 	lp.Infof("Updating traffic routing: %s", stageCfg.DisplayString())
 
-	deployTargetMap := make(map[string]*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], len(dts))
-	for _, dt := range dts {
-		deployTargetMap[dt.Name] = dt
+	targetConfigs, ok := resolveStageTargets(lp, dts, cfg.Spec.Input.MultiTargets, stageCfg.MultiTargets)
+	if !ok {
+		return sdk.StageStatusFailure, nil
 	}
-
-	targetConfigs := make([]stageTarget, 0, len(dts))
-	if len(cfg.Spec.Input.MultiTargets) == 0 {
-		for _, dt := range dts {
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt})
-		}
-	} else {
-		for _, mt := range cfg.Spec.Input.MultiTargets {
-			dt, ok := deployTargetMap[mt.Target.Name]
-			if !ok {
-				lp.Infof("Ignore multi target '%s': not matched any deployTarget", mt.Target.Name)
-				continue
-			}
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt, multiTarget: &mt})
-		}
-	}
-
-	targetConfigs = filterStageTargets(targetConfigs, stageCfg.MultiTargets)
 
 	type targetResult struct {
 		name   string
