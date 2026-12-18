@@ -227,7 +227,12 @@ func (p *Pattern) regexpString() string {
 				continue
 			}
 			if scan.Peek() != scanner.EOF {
-				regStr += `\` + string(scan.Next())
+				next := string(scan.Next())
+				if next == "-" {
+					regStr += `\-`
+				} else {
+					regStr += regexp.QuoteMeta(next)
+				}
 			} else {
 				regStr += `\`
 			}
