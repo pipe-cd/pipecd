@@ -15,9 +15,6 @@
 package firestore
 
 import (
-	"encoding/base64"
-	"encoding/json"
-
 	"cloud.google.com/go/firestore"
 	"google.golang.org/api/iterator"
 
@@ -64,18 +61,5 @@ func (it *Iterator) Cursor() (string, error) {
 		return "", datastore.ErrInvalidCursor
 	}
 
-	lastObjData := it.last.Data()
-
-	cursor := make(map[string]any, len(it.orders))
-	for _, o := range it.orders {
-		val, ok := lastObjData[o.Field]
-		if !ok {
-			return "", datastore.ErrInvalidCursor
-		}
-		// TODO: Support build cursor from nested Ordering field.
-		cursor[o.Field] = val
-	}
-
-	b, _ := json.Marshal(cursor)
-	return base64.StdEncoding.EncodeToString(b), nil
+	return datastore.EncodeCursor(it.orders, it.last.Data())
 }
