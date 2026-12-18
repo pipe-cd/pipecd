@@ -133,8 +133,10 @@ func listCommits(ctx context.Context, gitExecPath, repoDir string, revisionRange
 }
 
 // changedFiles returns a list of files those were touched between two commits.
+// Paths are returned exactly as stored in git (no quoting or escaping).
 func changedFiles(ctx context.Context, gitExecPath, repoDir, from, to string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, gitExecPath, "diff", "--name-only", from, to)
+	// Use -z so git separates paths with NUL and never quotes/escapes them.
+	cmd := exec.CommandContext(ctx, gitExecPath, "diff", "--name-only", "-z", from, to)
 	cmd.Dir = repoDir
 	out, err := cmd.CombinedOutput()
 
@@ -143,11 +145,12 @@ func changedFiles(ctx context.Context, gitExecPath, repoDir, from, to string) ([
 	}
 
 	var (
-		lines = strings.Split(string(out), "\n")
-		files = make([]string, 0, len(lines))
+		parts = strings.Split(string(out), "\x00")
+		files = make([]string, 0, len(parts))
 	)
-	// We need to remove all empty lines since the result may include them.
-	for _, f := range lines {
+	// With -z every path is NUL-terminated, so the split leaves an
+	// empty trailing element. Drop all empty entries.
+	for _, f := range parts {
 		if f != "" {
 			files = append(files, f)
 		}

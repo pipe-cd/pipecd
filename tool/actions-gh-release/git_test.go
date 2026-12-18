@@ -15,7 +15,12 @@
 package main
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -83,4 +88,42 @@ This PR was merged by Kapetanios.`,
 		return commits[i].Hash > commits[j].Hash
 	})
 	assert.Equal(t, expected, commits)
+}
+
+func TestChangedFilesNonASCIIPath(t *testing.T) {
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+
+	dir := t.TempDir()
+	runGit := func(args ...string) string {
+		cmd := exec.Command(gitPath, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+		return string(out)
+	}
+
+	runGit("init", "-q")
+	runGit("commit", "-q", "--allow-empty", "-m", "base")
+	from := strings.TrimSpace(runGit("rev-parse", "HEAD"))
+
+	files := []string{"README.md", filepath.Join("services", "café", "RELEASE")}
+	for _, f := range files {
+		p := filepath.Join(dir, f)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte("tag: v0.1.0\n"), 0o644))
+	}
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "add files")
+	to := strings.TrimSpace(runGit("rev-parse", "HEAD"))
+
+	got, err := changedFiles(context.Background(), gitPath, dir, from, to)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"README.md", "services/café/RELEASE"}, got)
 }
