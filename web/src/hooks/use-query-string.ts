@@ -26,7 +26,7 @@ const setQueryStringWithoutPageReload = (qsValue: string): void => {
 
 const setQueryStringValue = (
   key: string,
-  value: string,
+  value: string | string[],
   search = window.location.search
 ): void => {
   const values = queryString.parse(search);
@@ -42,7 +42,7 @@ function useQueryString(
     getQueryStringValue(key) || initialValue
   );
   const onSetValue = useCallback(
-    (newValue) => {
+    (newValue: string | string[]) => {
       setValue(newValue);
       setQueryStringValue(key, newValue);
     },
