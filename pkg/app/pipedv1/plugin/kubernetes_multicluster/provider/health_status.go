@@ -81,7 +81,7 @@ func deploymentHealthStatus(obj *appsv1.Deployment) (sdk.ResourceHealthStatus, s
 		return sdk.ResourceHealthStateUnknown, "The number of desired replicas is unspecified"
 	}
 	if obj.Status.UpdatedReplicas < *obj.Spec.Replicas {
-		return sdk.ResourceHealthStateUnhealthy, fmt.Sprintf("Waiting for remaining %d/%d replicas to be updated", obj.Status.UpdatedReplicas, *obj.Spec.Replicas)
+		return sdk.ResourceHealthStateUnhealthy, fmt.Sprintf("Waiting for remaining %d/%d replicas to be updated", *obj.Spec.Replicas-obj.Status.UpdatedReplicas, *obj.Spec.Replicas)
 	}
 	if obj.Status.UpdatedReplicas < obj.Status.Replicas {
 		return sdk.ResourceHealthStateUnhealthy, fmt.Sprintf("%d old replicas are pending termination", obj.Status.Replicas-obj.Status.UpdatedReplicas)
@@ -146,7 +146,7 @@ func replicaSetHealthStatus(obj *appsv1.ReplicaSet) (sdk.ResourceHealthStatus, s
 	}
 
 	if obj.Status.AvailableReplicas < *obj.Spec.Replicas {
-		return sdk.ResourceHealthStateUnhealthy, fmt.Sprintf("Waiting for remaining %d/%d replicas to be available", obj.Status.Replicas-obj.Status.AvailableReplicas, obj.Status.Replicas)
+		return sdk.ResourceHealthStateUnhealthy, fmt.Sprintf("Waiting for remaining %d/%d replicas to be available", *obj.Spec.Replicas-obj.Status.AvailableReplicas, *obj.Spec.Replicas)
 	}
 
 	if *obj.Spec.Replicas != obj.Status.ReadyReplicas {

@@ -83,7 +83,7 @@ func TestDeploymentHealthStatus(t *testing.T) {
 				Status: appsv1.DeploymentStatus{Replicas: 3, AvailableReplicas: 2},
 			},
 			health: sdk.ResourceHealthStateUnhealthy,
-			msg:    "Waiting for remaining",
+			msg:    "Waiting for remaining 5/5 replicas to be updated",
 		},
 		{
 			name: "old replicas pending termination",
@@ -92,7 +92,7 @@ func TestDeploymentHealthStatus(t *testing.T) {
 				Status: appsv1.DeploymentStatus{Replicas: 3, UpdatedReplicas: 2, AvailableReplicas: 3},
 			},
 			health: sdk.ResourceHealthStateUnhealthy,
-			msg:    "Waiting for remaining",
+			msg:    "Waiting for remaining 1/3 replicas to be updated",
 		},
 		{
 			name: "not enough available replicas",
@@ -101,7 +101,7 @@ func TestDeploymentHealthStatus(t *testing.T) {
 				Status: appsv1.DeploymentStatus{Replicas: 4, UpdatedReplicas: 4, AvailableReplicas: 2},
 			},
 			health: sdk.ResourceHealthStateUnhealthy,
-			msg:    "Waiting for remaining",
+			msg:    "Waiting for remaining 2/4 replicas to be available",
 		},
 		{
 			name: "healthy",
@@ -343,6 +343,21 @@ func TestReplicaSetHealthStatus(t *testing.T) {
 			},
 			health: sdk.ResourceHealthStateUnhealthy,
 			msg:    "Waiting for remaining 1/3 replicas to be available",
+		},
+		{
+			name: "scaling up before the status catches up",
+			obj: &appsv1.ReplicaSet{
+				ObjectMeta: metav1.ObjectMeta{Generation: 1},
+				Spec:       appsv1.ReplicaSetSpec{Replicas: int32Ptr(3)},
+				Status: appsv1.ReplicaSetStatus{
+					ObservedGeneration: 1,
+					Replicas:           1,
+					AvailableReplicas:  1,
+					ReadyReplicas:      1,
+				},
+			},
+			health: sdk.ResourceHealthStateUnhealthy,
+			msg:    "Waiting for remaining 2/3 replicas to be available",
 		},
 		{
 			name: "ready replicas mismatch",
