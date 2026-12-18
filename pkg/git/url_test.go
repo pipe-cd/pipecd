@@ -105,6 +105,19 @@ func TestMakeDirURL(t *testing.T) {
 		wantErr bool
 	}{
 		{
+			name:    "escape branch and directory without escaping path separators",
+			repoURL: "git@github.com:org/repo.git",
+			branch:  "feature/issue#42",
+			dir:     "apps/100% ready/a?b",
+			want:    "https://github.com/org/repo/tree/feature/issue%2342/apps/100%25%20ready/a%3Fb",
+		},
+		{
+			name:    "escape branch at repository root",
+			repoURL: "https://bitbucket.org/org/repo.git",
+			branch:  "release#1",
+			want:    "https://bitbucket.org/org/repo/src/release%231",
+		},
+		{
 			name:    "ssh to github.com",
 			repoURL: "git@github.com:org/repo.git",
 			dir:     "path/to",
