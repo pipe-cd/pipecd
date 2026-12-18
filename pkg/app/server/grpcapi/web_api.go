@@ -1667,8 +1667,10 @@ func (a *WebAPI) ListAPIKeys(ctx context.Context, req *webservice.ListAPIKeysReq
 		if lastUsedAt > apiKeys[i].LastUsedAt {
 			apiKeys[i].LastUsedAt = lastUsedAt
 		}
+	}
 
-		// Redact all sensitive data inside API key before sending to the client.
+	// Redact all sensitive data inside API key before sending to the client.
+	for i := range apiKeys {
 		apiKeys[i].RedactSensitiveData()
 	}
 

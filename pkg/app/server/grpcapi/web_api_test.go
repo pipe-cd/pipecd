@@ -15,17 +15,27 @@
 package grpcapi
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
+	"github.com/pipe-cd/pipecd/pkg/app/server/service/webservice"
 	"github.com/pipe-cd/pipecd/pkg/cache"
 	"github.com/pipe-cd/pipecd/pkg/cache/cachetest"
+	"github.com/pipe-cd/pipecd/pkg/config"
 	"github.com/pipe-cd/pipecd/pkg/datastore"
 	"github.com/pipe-cd/pipecd/pkg/datastore/datastoretest"
+	"github.com/pipe-cd/pipecd/pkg/jwt"
+	"github.com/pipe-cd/pipecd/pkg/jwt/jwttest"
 	"github.com/pipe-cd/pipecd/pkg/model"
+	"github.com/pipe-cd/pipecd/pkg/rpc/rpcauth"
 )
 
 func TestValidateAppBelongsToProject(t *testing.T) {
@@ -383,6 +393,141 @@ func TestValidateApprover(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validateApprover(tt.stages, tt.commander, tt.stageID)
 			assert.Equal(t, tt.wantErr, err != nil)
+		})
+	}
+}
+
+type testAPIKeyStore struct {
+	keys []*model.APIKey
+}
+
+func (s *testAPIKeyStore) Add(context.Context, *model.APIKey) error {
+	return nil
+}
+
+func (s *testAPIKeyStore) List(context.Context, datastore.ListOptions) ([]*model.APIKey, error) {
+	return s.keys, nil
+}
+
+func (s *testAPIKeyStore) Disable(context.Context, string, string) error {
+	return nil
+}
+
+func testAPIKey(id string, lastUsedAt int64) *model.APIKey {
+	return &model.APIKey{
+		Id:         id,
+		ProjectId:  "project-id",
+		KeyHash:    "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+		LastUsedAt: lastUsedAt,
+	}
+}
+
+// listAPIKeysContext returns a context with claims, because rpcauth keeps the claims key unexported.
+func listAPIKeysContext(t *testing.T) context.Context {
+	t.Helper()
+
+	verifier := jwttest.NewMockVerifier(gomock.NewController(t))
+	verifier.EXPECT().
+		Verify("token").Return(&jwt.Claims{
+		Role: model.Role{
+			ProjectId:        "project-id",
+			ProjectRbacRoles: []string{model.BuiltinRBACRoleAdmin.String()},
+		},
+	}, nil)
+
+	var handlerCtx context.Context
+	interceptor := rpcauth.JWTUnaryServerInterceptor(
+		verifier,
+		webservice.NewRBACAuthorizer(t.Context(), nil, map[string]config.ControlPlaneProject{"project-id": {}}, zap.NewNop()),
+		zap.NewNop(),
+	)
+	in := metadata.NewIncomingContext(t.Context(), metadata.MD{
+		"cookie": []string{jwt.SignedTokenKey + "=token"},
+	})
+	_, err := interceptor(in, nil, &grpc.UnaryServerInfo{FullMethod: "/grpc.service.webservice.WebService/ListAPIKeys"}, func(ctx context.Context, _ any) (any, error) {
+		handlerCtx = ctx
+		return nil, nil
+	})
+	require.NoError(t, err)
+
+	return handlerCtx
+}
+
+func TestListAPIKeysRedactsKeyHash(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	type cacheEntry struct {
+		value any
+		err   error
+	}
+
+	tests := []struct {
+		name   string
+		keys   []*model.APIKey
+		cached map[string]cacheEntry
+		want   []int64
+	}{
+		{
+			name:   "no last-used entry",
+			keys:   []*model.APIKey{testAPIKey("key-id", 0)},
+			cached: map[string]cacheEntry{"key-id": {err: cache.ErrNotFound}},
+			want:   []int64{0},
+		},
+		{
+			name:   "cached last-used timestamp",
+			keys:   []*model.APIKey{testAPIKey("key-id", 0)},
+			cached: map[string]cacheEntry{"key-id": {value: []byte("1765664000")}},
+			want:   []int64{1765664000},
+		},
+		{
+			name:   "unparsable cached last-used timestamp",
+			keys:   []*model.APIKey{testAPIKey("key-id", 0)},
+			cached: map[string]cacheEntry{"key-id": {value: []byte("unknown")}},
+			want:   []int64{0},
+		},
+		{
+			name: "unused, unparsable and cached keys in one response",
+			keys: []*model.APIKey{
+				testAPIKey("key-1", 0),
+				testAPIKey("key-2", 0),
+				testAPIKey("key-3", 0),
+			},
+			cached: map[string]cacheEntry{
+				"key-1": {err: cache.ErrNotFound},
+				"key-2": {value: []byte("unknown")},
+				"key-3": {value: []byte("1765664000")},
+			},
+			want: []int64{0, 0, 1765664000},
+		},
+		{
+			name:   "stored last-used time newer than the cache",
+			keys:   []*model.APIKey{testAPIKey("key-id", 1765665000)},
+			cached: map[string]cacheEntry{"key-id": {value: []byte("1765664000")}},
+			want:   []int64{1765665000},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lastUsedStore := cachetest.NewMockCache(ctrl)
+			for id, entry := range tt.cached {
+				lastUsedStore.EXPECT().
+					Get(id).Return(entry.value, entry.err)
+			}
+
+			api := &WebAPI{
+				apiKeyStore:         &testAPIKeyStore{keys: tt.keys},
+				apiKeyLastUsedStore: lastUsedStore,
+				logger:              zap.NewNop(),
+			}
+
+			resp, err := api.ListAPIKeys(listAPIKeysContext(t), &webservice.ListAPIKeysRequest{})
+			require.NoError(t, err)
+			require.Len(t, resp.Keys, len(tt.keys))
+			for i := range resp.Keys {
+				assert.Equal(t, "redacted", resp.Keys[i].KeyHash)
+				assert.Equal(t, tt.want[i], resp.Keys[i].LastUsedAt)
+			}
 		})
 	}
 }
