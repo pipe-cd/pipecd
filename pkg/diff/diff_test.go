@@ -288,10 +288,11 @@ func TestDiffStructureds(t *testing.T) {
 
 	testcases := []struct {
 		name    string
-		old     TestStruct
-		new     TestStruct
+		old     any
+		new     any
 		key     string
 		diffNum int
+		wantErr bool
 	}{
 		{
 			name: "no diff",
@@ -351,12 +352,28 @@ func TestDiffStructureds(t *testing.T) {
 			key:     "value1",
 			diffNum: 6,
 		},
+		{
+			name:    "non-map old value returns unmarshal error",
+			old:     []string{"a"},
+			new:     TestStruct{},
+			wantErr: true,
+		},
+		{
+			name:    "non-map new value returns unmarshal error",
+			old:     TestStruct{},
+			new:     []string{"b"},
+			wantErr: true,
+		},
 	}
 
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			diff, err := DiffStructureds(tc.old, tc.new)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.diffNum, diff.NumNodes())
 		})
