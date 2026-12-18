@@ -1,0 +1,58 @@
+// Copyright 2026 The PipeCD Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package application
+
+import "testing"
+
+func TestParseApplicationLabels(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		raw     string
+		want    map[string]string
+		wantErr bool
+	}{
+		{name: "empty", raw: "", want: map[string]string{}},
+		{name: "pairs", raw: "env=prod,team=backend", want: map[string]string{"env": "prod", "team": "backend"}},
+		{name: "trim space", raw: " env=prod, team=backend", want: map[string]string{"env": "prod", "team": "backend"}},
+		{name: "value contains equals", raw: "expr=a=b", want: map[string]string{"expr": "a=b"}},
+		{name: "colon is not a separator", raw: "env:prod", wantErr: true},
+		{name: "missing value separator", raw: "env", wantErr: true},
+		{name: "one bad entry rejects the whole list", raw: "env=prod,team", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := parseApplicationLabels(tt.raw)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("parseApplicationLabels(%q) error = nil", tt.raw)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseApplicationLabels(%q) error = %v", tt.raw, err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("parseApplicationLabels(%q) = %v, want %v", tt.raw, got, tt.want)
+			}
+			for k, v := range tt.want {
+				if got[k] != v {
+					t.Fatalf("parseApplicationLabels(%q)[%q] = %q, want %q", tt.raw, k, got[k], v)
+				}
+			}
+		})
+	}
+}
