@@ -71,6 +71,7 @@ func Test_checkApproval(t *testing.T) {
 
 	testcases := []struct {
 		name         string
+		approvers    []string
 		minApprovers int
 		existing     string
 		commands     []*sdk.StageCommand
@@ -79,6 +80,7 @@ func Test_checkApproval(t *testing.T) {
 	}{
 		{
 			name:         "single approval meets threshold",
+			approvers:    []string{"alice"},
 			minApprovers: 1,
 			existing:     "",
 			commands:     []*sdk.StageCommand{{Commander: "alice", Type: sdk.CommandTypeApproveStage}},
@@ -87,6 +89,7 @@ func Test_checkApproval(t *testing.T) {
 		},
 		{
 			name:         "merge existing and new unique approver",
+			approvers:    []string{"alice", "bob"},
 			minApprovers: 2,
 			existing:     "alice",
 			commands: []*sdk.StageCommand{
@@ -98,11 +101,32 @@ func Test_checkApproval(t *testing.T) {
 		},
 		{
 			name:         "not enough approvals persists progress",
+			approvers:    []string{"alice", "bob"},
 			minApprovers: 2,
 			existing:     "",
 			commands:     []*sdk.StageCommand{{Commander: "alice", Type: sdk.CommandTypeApproveStage}},
 			wantApproved: false,
 			wantUsers:    []string{"alice"},
+		},
+		{
+			name:         "ignore a user who is not an approver",
+			approvers:    []string{"alice"},
+			minApprovers: 1,
+			existing:     "",
+			commands: []*sdk.StageCommand{
+				{Commander: "mallory", Type: sdk.CommandTypeApproveStage},
+				{Commander: "alice", Type: sdk.CommandTypeApproveStage},
+			},
+			wantApproved: true,
+			wantUsers:    []string{"alice"},
+		},
+		{
+			name:         "unauthorized approval does not meet the threshold",
+			approvers:    []string{"alice"},
+			minApprovers: 1,
+			existing:     "mallory",
+			commands:     []*sdk.StageCommand{{Commander: "mallory", Type: sdk.CommandTypeApproveStage}},
+			wantApproved: false,
 		},
 	}
 
@@ -115,8 +139,13 @@ func Test_checkApproval(t *testing.T) {
 			}
 			m.commands = tc.commands
 
-			approved := p.checkApproval(ctx, tc.minApprovers, m.lp, m)
+			approved := p.checkApproval(ctx, tc.approvers, tc.minApprovers, m.lp, m)
 			assert.Equal(t, tc.wantApproved, approved)
+
+			if len(tc.wantUsers) == 0 {
+				assert.NotContains(t, m.stageMetadata[sdk.MetadataKeyStageDisplay], "mallory")
+				return
+			}
 
 			gotUsers := strings.Split(m.stageMetadata[sdk.MetadataKeyStageApprovedUsers], ", ")
 			sort.Strings(gotUsers)
@@ -128,6 +157,7 @@ func Test_checkApproval(t *testing.T) {
 			for _, u := range tc.wantUsers {
 				assert.Contains(t, disp, u)
 			}
+			assert.NotContains(t, disp, "mallory")
 		})
 	}
 }
