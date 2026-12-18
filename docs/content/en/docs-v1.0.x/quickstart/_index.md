@@ -23,7 +23,7 @@ In this quickstart, you'll install both components on a Kubernetes cluster and d
 
 ### Prerequisites
 
-- A running Kubernetes cluster.
+- A running Kubernetes cluster, such as [kind](https://kind.sigs.k8s.io/docs/user/quick-start/).
 - [`kubectl`](https://kubernetes.io/docs/tasks/tools/install-kubectl/) installed and configured to connect to your cluster.
 
 ---
