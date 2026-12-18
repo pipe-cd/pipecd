@@ -1,4 +1,45 @@
-import { sortFunc, sortDateFunc } from "./common";
+import { dummyDeployment } from "~/__fixtures__/dummy-deployment";
+import { PIPED_VERSION } from "~/types/piped";
+import { Deployment } from "~~/model/deployment_pb";
+import { sortFunc, sortDateFunc, getPipedDeploymentVersion } from "./common";
+
+describe("getPipedDeploymentVersion", () => {
+  it("returns v0 when deployment is undefined", () => {
+    expect(getPipedDeploymentVersion(undefined)).toBe(PIPED_VERSION.V0);
+  });
+
+  it("returns v0 when deployment has platform provider and no deploy targets", () => {
+    expect(
+      getPipedDeploymentVersion({
+        ...dummyDeployment,
+        platformProvider: "kube-1",
+        deployTargetsByPluginMap: [],
+      })
+    ).toBe(PIPED_VERSION.V0);
+  });
+
+  it("returns v1 when deployment has deploy targets", () => {
+    expect(
+      getPipedDeploymentVersion({
+        ...dummyDeployment,
+        platformProvider: "kube-1",
+        deployTargetsByPluginMap: [
+          ["plugin-1", { deployTargetsList: ["target-1"] }],
+        ] as Deployment.AsObject["deployTargetsByPluginMap"],
+      })
+    ).toBe(PIPED_VERSION.V1);
+  });
+
+  it("returns v1 when deployment has no platform provider and no deploy targets", () => {
+    expect(
+      getPipedDeploymentVersion({
+        ...dummyDeployment,
+        platformProvider: "",
+        deployTargetsByPluginMap: [],
+      })
+    ).toBe(PIPED_VERSION.V1);
+  });
+});
 
 test("sortFunc orders values in the requested direction", () => {
   expect(sortFunc("a", "b")).toBe(-1);

@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import { PIPED_VERSION } from "~/types/piped";
 import { Application } from "~~/model/application_pb";
+import { Deployment } from "~~/model/deployment_pb";
 
 export const sortFunc = (
   a: string | number,
@@ -37,6 +38,15 @@ export const getPipedAppVersion = (
   if (!app) return PIPED_VERSION.V0;
   if (!app.platformProvider) return PIPED_VERSION.V1;
   if (app?.deployTargetsByPluginMap?.length > 0) return PIPED_VERSION.V1;
+  return PIPED_VERSION.V0;
+};
+
+export const getPipedDeploymentVersion = (
+  deployment?: Deployment.AsObject
+): PIPED_VERSION => {
+  if (!deployment) return PIPED_VERSION.V0;
+  if (!deployment.platformProvider) return PIPED_VERSION.V1;
+  if (deployment?.deployTargetsByPluginMap?.length > 0) return PIPED_VERSION.V1;
   return PIPED_VERSION.V0;
 };
 

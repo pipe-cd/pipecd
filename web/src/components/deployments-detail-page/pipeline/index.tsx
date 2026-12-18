@@ -21,11 +21,8 @@ import { isDeploymentRunning } from "~/utils/is-deployment-running";
 import { Deployment, StageStatus } from "~~/model/deployment_pb";
 import { Stage } from "~/types/deployment";
 import { ActiveStageInfo } from "..";
-
-enum PIPED_VERSION {
-  V0 = "v0",
-  V1 = "v1",
-}
+import { PIPED_VERSION } from "~/types/piped";
+import { getPipedDeploymentVersion } from "~/utils/common";
 
 const WAIT_APPROVAL_NAME = "WAIT_APPROVAL";
 const STAGE_HEIGHT = 56;
@@ -104,9 +101,7 @@ const createStagesForRendering = (
     return [];
   }
 
-  const pipedVersion = deployment.deployTargetsByPluginMap.length
-    ? PIPED_VERSION.V1
-    : PIPED_VERSION.V0;
+  const pipedVersion = getPipedDeploymentVersion(deployment);
 
   if (pipedVersion === PIPED_VERSION.V0) {
     return createStagesPipedV0(deployment.stagesList);

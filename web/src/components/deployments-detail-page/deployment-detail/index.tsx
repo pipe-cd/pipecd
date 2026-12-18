@@ -23,11 +23,8 @@ import { useGetPipedById } from "~/queries/pipeds/use-get-piped-by-id";
 import { useCancelDeployment } from "~/queries/deployment/use-cancel-deployment";
 import { useCommand } from "~/contexts/command-context";
 import { Command, CommandStatus } from "~~/model/command_pb";
-
-enum PIPED_VERSION {
-  V0 = "v0",
-  V1 = "v1",
-}
+import { PIPED_VERSION } from "~/types/piped";
+import { getPipedDeploymentVersion } from "~/utils/common";
 
 export interface DeploymentDetailProps {
   deploymentId: string;
@@ -96,11 +93,9 @@ export const DeploymentDetail: FC<DeploymentDetailProps> = memo(
       isCancelInitLoading,
     ]);
 
-    const pipedVersion = useMemo(() => {
-      if (deployment?.deployTargetsByPluginMap?.length) return PIPED_VERSION.V1;
-
-      return PIPED_VERSION.V0;
-    }, [deployment?.deployTargetsByPluginMap?.length]);
+    const pipedVersion = useMemo(() => getPipedDeploymentVersion(deployment), [
+      deployment,
+    ]);
 
     if (!deployment || !piped) {
       return (
