@@ -1,9 +1,11 @@
 name: Contributor Thank You
 
+# Runs when a commit is pushed to the default branch instead of on pull_request_target,
+# and finds the merged pull request of that commit.
 on:
-  pull_request_target:
-    types:
-      - closed
+  push:
+    branches:
+      - master
 
 permissions:
   pull-requests: write
@@ -11,7 +13,6 @@ permissions:
 
 jobs:
   thank-you:
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -22,7 +23,18 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const creator = context.payload.pull_request.user.login;
+
+            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              commit_sha: context.sha,
+            });
+            const pull = pulls.find(p => p.merged_at && p.merge_commit_sha === context.sha);
+            if (!pull) {
+              console.log('No merged pull request found for this commit.');
+              return;
+            }
+            const creator = pull.user.login;
             
             if (creator.endsWith('[bot]')) {
               console.log('Skipping bot account.');
@@ -42,6 +54,6 @@ jobs:
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
+              issue_number: pull.number,
               body: message
             });
