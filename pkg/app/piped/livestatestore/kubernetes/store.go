@@ -172,8 +172,38 @@ func (s *store) onAddResource(obj *unstructured.Unstructured) {
 }
 
 func (s *store) onUpdateResource(oldObj, obj *unstructured.Unstructured) {
-	uid := string(obj.GetUID())
-	appID := obj.GetAnnotations()[provider.LabelApplication]
+	var (
+		uid       = string(obj.GetUID())
+		oldAppID  = oldObj.GetAnnotations()[provider.LabelApplication]
+		oldOwners = oldObj.GetOwnerReferences()
+		appID     = obj.GetAnnotations()[provider.LabelApplication]
+		owners    = obj.GetOwnerReferences()
+	)
+
+	// If a resource managed by PipeCD loses or changes its application annotation
+	// or gains owner references, remove it from the previous application's managingNodes.
+	if oldAppID != "" && len(oldOwners) == 0 && (appID != oldAppID || len(owners) > 0) {
+		now := time.Now()
+		key := provider.MakeResourceKey(oldObj)
+
+		s.mu.Lock()
+		app := s.apps[oldAppID]
+		if appID == "" {
+			delete(s.resources, uid)
+		}
+		s.mu.Unlock()
+
+		if app != nil {
+			if event, ok := app.deleteManagingResource(uid, key, now); ok {
+				s.addEvent(&event)
+			}
+		}
+
+		if appID == "" && len(owners) == 0 {
+			return
+		}
+	}
+
 	// Depended nodes may not contain the app id in its annotations.
 	// In that case, preventing them from overwriting with an empty id
 	if appID == "" {

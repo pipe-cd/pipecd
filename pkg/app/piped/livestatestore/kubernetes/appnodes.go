@@ -52,6 +52,12 @@ func (a *appNodes) addManagingResource(uid string, key provider.ResourceKey, obj
 	// for the same uid. So we use the configured original API version to ignore them.
 	originalAPIVersion := obj.GetAnnotations()[provider.LabelOriginalAPIVersion]
 	if originalAPIVersion != key.APIVersion {
+		a.mu.RLock()
+		oriNode, hasOriNode := a.managingNodes[uid]
+		a.mu.RUnlock()
+		if hasOriNode && (originalAPIVersion == "" || oriNode.key.APIVersion == key.APIVersion) {
+			return a.deleteManagingResource(uid, key, now)
+		}
 		return model.KubernetesResourceStateEvent{}, false
 	}
 
