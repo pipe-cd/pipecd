@@ -1,0 +1,28 @@
+package main
+
+import (
+	"context"
+
+	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+	"go.uber.org/zap"
+)
+
+// {{.Method}} executes the {{.Name}} stage.
+func (p *plugin) {{.Method}}(ctx context.Context, input *sdk.ExecuteStageInput[struct{}]) sdk.StageStatus {
+	slp, err := input.Client.StageLogPersister()
+	if err != nil {
+		input.Logger.Error("No stage log persister available", zap.Error(err))
+		return sdk.StageStatusFailure
+	}
+	slp.Infof("Start executing the %s stage", {{.Const}})
+
+	// TODO: implement the stage. input.Request.StageConfig holds the "with" block
+	// of the stage as JSON. Everything written to slp shows up in the stage log in
+	// the UI. Stop when ctx is done: piped cancels it when the deployment is
+	// cancelled or times out. After a restart of piped, the stage can run again.
+	// The wait plugin is a small example of all of this:
+	// https://github.com/pipe-cd/pipecd/tree/master/pkg/app/pipedv1/plugin/wait
+
+	slp.Success("The stage finished successfully")
+	return sdk.StageStatusSuccess
+}
