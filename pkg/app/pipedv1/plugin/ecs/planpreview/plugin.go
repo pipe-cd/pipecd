@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/ecs/config"
+	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/ecs/provider"
 )
 
 var (
@@ -116,13 +117,5 @@ func loadTaskDef(appDir, filename string) (types.TaskDefinition, error) {
 }
 
 func loadServiceDef(appDir, filename string) (types.Service, error) {
-	data, err := os.ReadFile(filepath.Join(appDir, filename))
-	if err != nil {
-		return types.Service{}, err
-	}
-	var obj types.Service
-	if err := yaml.Unmarshal(data, &obj); err != nil {
-		return types.Service{}, err
-	}
-	return obj, nil
+	return provider.ParseServiceDefinition(appDir, filename)
 }
