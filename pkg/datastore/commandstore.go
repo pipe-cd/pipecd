@@ -99,23 +99,19 @@ func (s *commandStore) List(ctx context.Context, opts ListOptions) ([]*model.Com
 	return cmds, nil
 }
 
-func (s *commandStore) update(ctx context.Context, id string, updater func(piped *model.Command) error) error {
+func (s *commandStore) UpdateStatus(ctx context.Context, id string, status model.CommandStatus, metadata map[string]string, handledAt int64) error {
 	now := s.nowFunc().Unix()
 	return s.ds.Update(ctx, s.col, id, func(e any) error {
-		p := e.(*model.Command)
-		if err := updater(p); err != nil {
-			return err
+		c := e.(*model.Command)
+		// The orphan cleaner lists pending commands before updating them.
+		// Keep the result if the agent handled the command in the meantime.
+		if status == model.CommandStatus_COMMAND_TIMEOUT && c.IsHandled() {
+			return nil
 		}
-		p.UpdatedAt = now
-		return p.Validate()
-	})
-}
-
-func (s *commandStore) UpdateStatus(ctx context.Context, id string, status model.CommandStatus, metadata map[string]string, handledAt int64) error {
-	return s.update(ctx, id, func(c *model.Command) error {
 		c.Status = status
 		c.Metadata = metadata
 		c.HandledAt = handledAt
-		return nil
+		c.UpdatedAt = now
+		return c.Validate()
 	})
 }

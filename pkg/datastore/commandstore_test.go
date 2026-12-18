@@ -20,10 +20,52 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/pipe-cd/pipecd/pkg/model"
 )
+
+func TestCommandTimeoutOnlyAppliesWhilePending(t *testing.T) {
+	for _, status := range []model.CommandStatus{
+		model.CommandStatus_COMMAND_NOT_HANDLED_YET,
+		model.CommandStatus_COMMAND_SUCCEEDED,
+		model.CommandStatus_COMMAND_FAILED,
+		model.CommandStatus_COMMAND_TIMEOUT,
+	} {
+		t.Run(status.String(), func(t *testing.T) {
+			// The cleaner listed the command while it was pending. The update
+			// reads its current state from the datastore.
+			cmd := &model.Command{
+				Id:        "command-id",
+				PipedId:   "piped-id",
+				Status:    status,
+				Metadata:  map[string]string{model.MetadataKeyTriggeredDeploymentID: "deployment-id"},
+				CreatedAt: 1,
+				HandledAt: 2,
+				UpdatedAt: 2,
+			}
+			ds := NewMockDataStore(gomock.NewController(t))
+			ds.EXPECT().Update(gomock.Any(), gomock.Any(), cmd.Id, gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ Collection, _ string, update Updater) error {
+					return update(cmd)
+				})
+
+			store := NewCommandStore(ds)
+			require.NoError(t, store.UpdateStatus(t.Context(), cmd.Id, model.CommandStatus_COMMAND_TIMEOUT, nil, 3))
+			if status == model.CommandStatus_COMMAND_NOT_HANDLED_YET {
+				assert.Equal(t, model.CommandStatus_COMMAND_TIMEOUT, cmd.Status)
+				assert.Empty(t, cmd.Metadata)
+				assert.EqualValues(t, 3, cmd.HandledAt)
+				return
+			}
+			assert.Equal(t, status, cmd.Status)
+			assert.Equal(t, "deployment-id", cmd.Metadata[model.MetadataKeyTriggeredDeploymentID])
+			assert.EqualValues(t, 2, cmd.HandledAt)
+			assert.EqualValues(t, 2, cmd.UpdatedAt)
+		})
+	}
+}
 
 func TestAddCommand(t *testing.T) {
 	ctrl := gomock.NewController(t)

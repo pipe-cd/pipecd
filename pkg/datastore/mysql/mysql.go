@@ -198,7 +198,9 @@ func (m *MySQL) Update(ctx context.Context, col datastore.Collection, id string,
 		return err
 	}
 
-	row := tx.QueryRowContext(ctx, buildGetQuery(kind), makeRowID(id))
+	// Lock the row before reading so concurrent updates cannot both apply
+	// their callbacks to the same old value.
+	row := tx.QueryRowContext(ctx, buildGetQuery(kind)+" FOR UPDATE", makeRowID(id))
 	var val string
 	err = row.Scan(&val)
 	if err == sql.ErrNoRows {
