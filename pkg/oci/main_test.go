@@ -15,10 +15,12 @@
 package oci
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,10 +35,27 @@ const (
 	tag        = "3.0.0"
 )
 
+var dockerSkipReason string
+
+func isDockerUnavailable(err error) bool {
+	return errors.Is(err, os.ErrNotExist) ||
+		errors.Is(err, docker.ErrConnectionRefused) ||
+		errors.Is(err, syscall.ECONNREFUSED)
+}
+
 func TestMain(m *testing.M) {
 	pool, err := dockertest.NewPool("")
 	if err != nil {
-		log.Fatalf("Failed to connect to docker: %s", err)
+		log.Fatalf("Failed to create Docker client: %s", err)
+	}
+
+	if err := pool.Client.Ping(); err != nil {
+		if isDockerUnavailable(err) {
+			dockerSkipReason = fmt.Sprintf("Docker is unavailable; skipping pkg/oci registry tests: %s", err)
+			log.Print(dockerSkipReason)
+			os.Exit(m.Run())
+		}
+		log.Fatalf("Failed to check Docker availability: %s", err)
 	}
 
 	wd, err := os.Getwd()
@@ -81,4 +100,64 @@ func TestMain(m *testing.M) {
 	}
 
 	os.Exit(code)
+}
+
+func TestIsDockerUnavailable(t *testing.T) {
+	t.Parallel()
+
+	testcases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "nil error",
+			err:  nil,
+			want: false,
+		},
+		{
+			name: "missing socket",
+			err:  os.ErrNotExist,
+			want: true,
+		},
+		{
+			name: "wrapped enoent",
+			err:  fmt.Errorf("dial unix /var/run/docker.sock: %w", syscall.ENOENT),
+			want: true,
+		},
+		{
+			name: "dockertest connection refused",
+			err:  docker.ErrConnectionRefused,
+			want: true,
+		},
+		{
+			name: "wrapped syscall connection refused",
+			err:  fmt.Errorf("dial tcp 127.0.0.1:2375: %w", syscall.ECONNREFUSED),
+			want: true,
+		},
+		{
+			name: "unexpected server error",
+			err:  errors.New("API error (500): internal server error"),
+			want: false,
+		},
+		{
+			name: "invalid error",
+			err:  os.ErrInvalid,
+			want: false,
+		},
+		{
+			name: "permission denied not masked",
+			err:  os.ErrPermission,
+			want: false,
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isDockerUnavailable(tc.err); got != tc.want {
+				t.Errorf("isDockerUnavailable(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
 }
