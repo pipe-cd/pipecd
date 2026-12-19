@@ -95,8 +95,9 @@ func determineStrategy(running, target types.TaskDefinition) *sdk.DetermineStrat
 		if runningImage != targetImage {
 			ri := parseContainerImage(runningImage)
 			ti := parseContainerImage(targetImage)
-			if ri.name == ti.name && ri.version() != ti.version() {
-				changes = append(changes, fmt.Sprintf("image %s from %s to %s", ri.name, ri.version(), ti.version()))
+			from, to := ri.version(), ti.version()
+			if ri.name == ti.name && from != "" && to != "" && from != to {
+				changes = append(changes, fmt.Sprintf("image %s from %s to %s", ri.name, from, to))
 			} else {
 				changes = append(changes, fmt.Sprintf("image %s to %s", runningImage, targetImage))
 			}
