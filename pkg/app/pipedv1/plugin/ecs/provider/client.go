@@ -698,7 +698,7 @@ func (c *client) RunTask(ctx context.Context, taskDefinition types.TaskDefinitio
 	}
 
 	input := &ecs.RunTaskInput{
-		TaskDefinition: taskDefinition.Family,
+		TaskDefinition: taskDefinition.TaskDefinitionArn,
 		Cluster:        aws.String(clusterArn),
 		LaunchType:     types.LaunchType(launchType),
 		Tags:           tags,
