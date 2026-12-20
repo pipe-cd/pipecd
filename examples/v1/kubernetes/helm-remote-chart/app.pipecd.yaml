@@ -1,0 +1,25 @@
+# Deploy a Helm chart sourced from a remote OCI registry
+# without using pipeline.
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: helm-remote-chart
+  labels:
+    env: example
+    team: product
+  plugins:
+    kubernetes:
+      input:
+        # Helm chart sourced from a remote OCI registry.
+        helmChart:
+          repository: oci://ghcr.io/pipe-cd
+          name: chart/helloworld
+          version: v0.48.0
+        helmOptions:
+          releaseName: helm-remote-chart
+          valueFiles:
+            - values.yaml
+        helmVersion: 3.8.2
+  description: |
+    This app demonstrates how to deploy a Kubernetes app that uses a Helm chart sourced from a remote OCI registry.
+    References: [adding a new app](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/adding-an-application/), [app configuration](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/configuration-reference/)
