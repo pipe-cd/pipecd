@@ -30,6 +30,7 @@ import (
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin"
 	"github.com/pipe-cd/pipecd/pkg/app/server/service/pipedservice"
 	config "github.com/pipe-cd/pipecd/pkg/configv1"
+	"github.com/pipe-cd/pipecd/pkg/git"
 	"github.com/pipe-cd/pipecd/pkg/model"
 )
 
@@ -244,6 +245,10 @@ type fakeDeploySourceProvider struct {
 
 func (f *fakeDeploySourceProvider) Get(ctx context.Context, logWriter io.Writer) (*deploysource.DeploySource, error) {
 	return &deploysource.DeploySource{}, nil
+}
+
+func (f *fakeDeploySourceProvider) Revision() string {
+	return "rev-1"
 }
 
 func TestExecuteStage_SignalTerminated(t *testing.T) {
@@ -482,5 +487,86 @@ func TestReportStageStatus(t *testing.T) {
 			assert.Equal(t, tc.expectedReq, client.reqs[0])
 			assert.Equal(t, tc.status, s.stageStatuses["stage-1"])
 		})
+	}
+}
+
+type fakeSkipGitRepo struct {
+	git.Repo
+	commit git.Commit
+}
+
+func (r *fakeSkipGitRepo) Clean() error {
+	return nil
+}
+
+func (r *fakeSkipGitRepo) GetCommitForRev(_ context.Context, _ string) (git.Commit, error) {
+	return r.commit, nil
+}
+
+type fakeSkipGitClient struct {
+	repo git.Repo
+}
+
+func (c *fakeSkipGitClient) Clone(_ context.Context, _, _, _, _ string) (git.Repo, error) {
+	return c.repo, nil
+}
+
+func TestExecuteStage_SkippedByConfig(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeReportStageStatusAPIClient{}
+	sig, handler := NewStopSignal()
+	defer handler.Terminate()
+
+	s := &scheduler{
+		apiClient:  client,
+		gitClient:  &fakeSkipGitClient{repo: &fakeSkipGitRepo{commit: git.Commit{Message: "[skip] chore: docs"}}},
+		targetDSP:  &fakeDeploySourceProvider{},
+		runningDSP: &fakeDeploySourceProvider{},
+		genericApplicationConfig: &config.GenericApplicationSpec{
+			Pipeline: &config.DeploymentPipeline{
+				Stages: []config.PipelineStage{
+					{
+						Name: "stage-name",
+						SkipOn: config.SkipOptions{
+							CommitMessagePrefixes: []string{"[skip]"},
+						},
+					},
+				},
+			},
+		},
+		deployment: &model.Deployment{
+			Id: "deployment-1",
+			GitPath: &model.ApplicationGitPath{
+				Repo: &model.ApplicationGitRepository{
+					Id:     "repo-1",
+					Remote: "https://example.com/repo.git",
+					Branch: "main",
+				},
+			},
+			Stages: []*model.PipelineStage{
+				{
+					Id:       "stage-1",
+					Name:     "stage-name",
+					Index:    0,
+					Status:   model.StageStatus_STAGE_NOT_STARTED_YET,
+					Requires: []string{"stage-0"},
+				},
+			},
+		},
+		stageStatuses: map[string]model.StageStatus{
+			"stage-1": model.StageStatus_STAGE_NOT_STARTED_YET,
+		},
+		logger:  zaptest.NewLogger(t),
+		nowFunc: time.Now,
+	}
+
+	finalStatus := s.executeStage(sig, s.deployment.Stages[0])
+	assert.Equal(t, model.StageStatus_STAGE_SKIPPED, finalStatus)
+
+	require.Len(t, client.reqs, 2)
+	for _, req := range client.reqs {
+		assert.Equal(t, model.StageStatus_STAGE_SKIPPED, req.Status)
+		assert.Equal(t, stageSkippedReason, req.StatusReason)
 	}
 }
