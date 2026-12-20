@@ -536,11 +536,12 @@ func (s *scheduler) executeStage(sig StopSignal, ps *model.PipelineStage) (final
 	var (
 		ctx            = sig.Context()
 		originalStatus = ps.Status
+		statusReason   string
 	)
 
 	defer func() {
 		// Ensure reporting the status even if the stage is cancelled.
-		if err := s.reportStageStatus(context.Background(), ps.Id, finalStatus, ps.Requires); err != nil {
+		if err := s.reportStageStatus(context.Background(), ps.Id, finalStatus, ps.Requires, statusReason); err != nil {
 			s.logger.Error("failed to report stage status", zap.Error(err))
 		}
 	}()
@@ -562,6 +563,9 @@ func (s *scheduler) executeStage(sig StopSignal, ps *model.PipelineStage) (final
 
 	// Skip the stage if needed based on the skip config.
 	if skipOrError, status := s.shouldSkipStage(ctx, ps); skipOrError {
+		if status == model.StageStatus_STAGE_SKIPPED {
+			statusReason = stageSkippedReason
+		}
 		return status
 	}
 
@@ -587,7 +591,7 @@ func (s *scheduler) executeStage(sig StopSignal, ps *model.PipelineStage) (final
 
 	// Update stage status to RUNNING if needed.
 	if model.CanUpdateStageStatus(ps.Status, model.StageStatus_STAGE_RUNNING) {
-		if err := s.reportStageStatus(ctx, ps.Id, model.StageStatus_STAGE_RUNNING, ps.Requires); err != nil {
+		if err := s.reportStageStatus(ctx, ps.Id, model.StageStatus_STAGE_RUNNING, ps.Requires, ""); err != nil {
 			if sig.Signal() == StopSignalCancel {
 				return model.StageStatus_STAGE_CANCELLED
 			}
@@ -702,31 +706,33 @@ func (s *scheduler) shouldSkipStage(ctx context.Context, ps *model.PipelineStage
 	skip, err := s.determineSkipStage(ctx, stage.SkipOn)
 	if err != nil {
 		s.logger.Error("failed to check whether to skip the stage", zap.Error(err))
-		if err := s.reportStageStatus(ctx, ps.Id, model.StageStatus_STAGE_FAILURE, ps.Requires); err != nil {
+		if err := s.reportStageStatus(ctx, ps.Id, model.StageStatus_STAGE_FAILURE, ps.Requires, ""); err != nil {
 			s.logger.Error("failed to report stage status", zap.Error(err))
 		}
 		return true, model.StageStatus_STAGE_FAILURE
 	}
 	if skip {
-		if err := s.reportStageStatus(ctx, ps.Id, model.StageStatus_STAGE_SKIPPED, ps.Requires); err != nil {
+		if err := s.reportStageStatus(ctx, ps.Id, model.StageStatus_STAGE_SKIPPED, ps.Requires, stageSkippedReason); err != nil {
 			s.logger.Error("failed to report stage status", zap.Error(err))
 			return true, model.StageStatus_STAGE_FAILURE
 		}
-		// TODO: Send this log message to the control-plane. (e.g. Use the statusReason field and show it on UI)
-		s.logger.Info("The stage was successfully skipped due to the skip configuration of the stage.")
+		s.logger.Info(stageSkippedReason)
 		return true, model.StageStatus_STAGE_SKIPPED
 	}
 
 	return false, model.StageStatus_STAGE_RUNNING
 }
 
-func (s *scheduler) reportStageStatus(ctx context.Context, stageID string, status model.StageStatus, requires []string) error {
+const stageSkippedReason = "The stage was successfully skipped due to the skip configuration of the stage."
+
+func (s *scheduler) reportStageStatus(ctx context.Context, stageID string, status model.StageStatus, requires []string, reason string) error {
 	var (
 		now = s.nowFunc()
 		req = &pipedservice.ReportStageStatusChangedRequest{
 			DeploymentId: s.deployment.Id,
 			StageId:      stageID,
 			Status:       status,
+			StatusReason: reason,
 			Requires:     requires,
 			CompletedAt:  now.Unix(),
 		}

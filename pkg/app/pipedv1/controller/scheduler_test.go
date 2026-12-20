@@ -415,3 +415,72 @@ func TestReportDeploymentCompleted_MentionsMatchEvent(t *testing.T) {
 		})
 	}
 }
+
+type fakeReportStageStatusAPIClient struct {
+	apiClient
+	reqs []*pipedservice.ReportStageStatusChangedRequest
+}
+
+func (f *fakeReportStageStatusAPIClient) ReportStageStatusChanged(_ context.Context, req *pipedservice.ReportStageStatusChangedRequest, _ ...grpc.CallOption) (*pipedservice.ReportStageStatusChangedResponse, error) {
+	f.reqs = append(f.reqs, req)
+	return &pipedservice.ReportStageStatusChangedResponse{}, nil
+}
+
+func TestReportStageStatus(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1700000000, 0)
+	testcases := []struct {
+		name        string
+		status      model.StageStatus
+		reason      string
+		expectedReq *pipedservice.ReportStageStatusChangedRequest
+	}{
+		{
+			name:   "stage skipped with status reason",
+			status: model.StageStatus_STAGE_SKIPPED,
+			reason: stageSkippedReason,
+			expectedReq: &pipedservice.ReportStageStatusChangedRequest{
+				DeploymentId: "deployment-1",
+				StageId:      "stage-1",
+				Status:       model.StageStatus_STAGE_SKIPPED,
+				StatusReason: stageSkippedReason,
+				Requires:     []string{"stage-0"},
+				CompletedAt:  now.Unix(),
+			},
+		},
+		{
+			name:   "stage running with empty status reason",
+			status: model.StageStatus_STAGE_RUNNING,
+			reason: "",
+			expectedReq: &pipedservice.ReportStageStatusChangedRequest{
+				DeploymentId: "deployment-1",
+				StageId:      "stage-1",
+				Status:       model.StageStatus_STAGE_RUNNING,
+				StatusReason: "",
+				Requires:     []string{"stage-0"},
+				CompletedAt:  now.Unix(),
+			},
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &fakeReportStageStatusAPIClient{}
+			s := &scheduler{
+				deployment:    &model.Deployment{Id: "deployment-1"},
+				stageStatuses: make(map[string]model.StageStatus),
+				apiClient:     client,
+				nowFunc:       func() time.Time { return now },
+			}
+
+			err := s.reportStageStatus(context.Background(), "stage-1", tc.status, []string{"stage-0"}, tc.reason)
+			require.NoError(t, err)
+			require.Len(t, client.reqs, 1)
+			assert.Equal(t, tc.expectedReq, client.reqs[0])
+			assert.Equal(t, tc.status, s.stageStatuses["stage-1"])
+		})
+	}
+}
