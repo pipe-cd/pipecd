@@ -68,6 +68,9 @@ func (r *Replicas) UnmarshalJSON(b []byte) error {
 	}
 	switch raw := v.(type) {
 	case float64:
+		if raw < 0 {
+			return fmt.Errorf("invalid replicas: must not be negative: %v", string(b))
+		}
 		*r = Replicas{
 			Number:       int(raw),
 			IsPercentage: false,
@@ -84,6 +87,9 @@ func (r *Replicas) UnmarshalJSON(b []byte) error {
 		value, err := strconv.Atoi(raw)
 		if err != nil {
 			return fmt.Errorf("invalid replicas: %v", err)
+		}
+		if value < 0 {
+			return fmt.Errorf("invalid replicas: must not be negative: %v", string(b))
 		}
 		replicas.Number = value
 		*r = replicas
