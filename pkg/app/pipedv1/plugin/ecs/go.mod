@@ -2,6 +2,8 @@ module github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/ecs
 
 go 1.26.2
 
+toolchain go1.27.4
+
 require (
 	github.com/aws/aws-sdk-go-v2 v1.48.2
 	github.com/aws/aws-sdk-go-v2/config v1.33.23
