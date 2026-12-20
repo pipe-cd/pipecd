@@ -15,6 +15,8 @@ enum ANSI_CODE {
   BOLD = "1",
   UNDERLINE = "4",
   REVERSED = "7",
+  NORMAL_INTENSITY = "22",
+  NOT_UNDERLINED = "24",
 }
 
 enum TERM_COLOR {
@@ -139,6 +141,12 @@ export function parseLog(logStr: string): Cell[] {
         break;
       case ANSI_CODE.REVERSED:
         [fg, bg] = [bg, fg];
+        break;
+      case ANSI_CODE.NORMAL_INTENSITY:
+        bold = false;
+        break;
+      case ANSI_CODE.NOT_UNDERLINED:
+        underline = false;
         break;
     }
 

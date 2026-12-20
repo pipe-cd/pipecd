@@ -131,6 +131,31 @@ test("reversed swaps the text and background colors", () => {
   expect(cells[1]).toMatchObject({ content: "alert", fg: BR_RED, bg: WHITE });
 });
 
+test("bold and underline can be turned off without a reset", () => {
+  const cells = parseLog(
+    "\u001b[1;4;31mfail\u001b[22mnot bold\u001b[24mplain red"
+  );
+
+  expect(cells[0]).toMatchObject({
+    content: "fail",
+    fg: RED,
+    bold: true,
+    underline: true,
+  });
+  expect(cells[1]).toMatchObject({
+    content: `not${NBSP}bold`,
+    fg: RED,
+    bold: false,
+    underline: true,
+  });
+  expect(cells[2]).toMatchObject({
+    content: `plain${NBSP}red`,
+    fg: RED,
+    bold: false,
+    underline: false,
+  });
+});
+
 test("an empty code at the start of a sequence is a reset", () => {
   const cells = parseLog("\u001b[1;44mbold\u001b[;32mok");
 
