@@ -103,6 +103,10 @@ func convertKeys(j json.RawMessage, convertFunc func(string) string) json.RawMes
 		return j
 	}
 
+	if m == nil {
+		return j
+	}
+
 	res := make(map[string]json.RawMessage, len(m))
 	for k, v := range m {
 		res[convertFunc(k)] = convertKeys(v, convertFunc)

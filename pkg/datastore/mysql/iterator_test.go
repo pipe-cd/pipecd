@@ -157,11 +157,11 @@ func TestConvertKeys(t *testing.T) {
 		return "p_" + k
 	}
 
-	input := json.RawMessage(`{"a":1,"b":{"c":2},"d":3}`)
+	input := json.RawMessage(`{"a":1,"b":{"c":2},"d":3,"e":null}`)
 	got := convertKeys(input, addPrefix)
 
 	var gotMap, wantMap map[string]any
 	assert.NoError(t, json.Unmarshal(got, &gotMap))
-	assert.NoError(t, json.Unmarshal([]byte(`{"p_a":1,"p_b":{"p_c":2},"p_d":3}`), &wantMap))
+	assert.NoError(t, json.Unmarshal([]byte(`{"p_a":1,"p_b":{"p_c":2},"p_d":3,"p_e":null}`), &wantMap))
 	assert.Equal(t, wantMap, gotMap)
 }
