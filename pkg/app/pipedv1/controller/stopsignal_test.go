@@ -1,4 +1,4 @@
-// Copyright 2026 The PipeCD Authors.
+// Copyright 2024 The PipeCD Authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,7 +18,46 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
+
+func TestNewStopSignal(t *testing.T) {
+	signal, handler := NewStopSignal()
+	assert.NotNil(t, signal)
+	assert.NotNil(t, signal.Context())
+	assert.NotNil(t, signal.Ch())
+	assert.NotNil(t, handler)
+	assert.Equal(t, StopSignalNone, signal.Signal())
+}
+
+func TestCancel(t *testing.T) {
+	signal, handler := NewStopSignal()
+	handler.Cancel()
+	assert.Equal(t, StopSignalCancel, signal.Signal())
+	assert.Equal(t, StopSignalCancel, <-signal.Ch())
+}
+
+func TestTimeout(t *testing.T) {
+	signal, handler := NewStopSignal()
+	handler.Timeout()
+	assert.Equal(t, StopSignalTimeout, signal.Signal())
+	assert.Equal(t, StopSignalTimeout, <-signal.Ch())
+}
+
+func TestTerminate(t *testing.T) {
+	signal, handler := NewStopSignal()
+	handler.Terminate()
+	assert.Equal(t, StopSignalTerminate, signal.Signal())
+	assert.Equal(t, StopSignalTerminate, <-signal.Ch())
+}
+
+func TestTerminated(t *testing.T) {
+	signal, handler := NewStopSignal()
+	assert.False(t, signal.Terminated())
+	handler.Terminate()
+	assert.True(t, signal.Terminated())
+}
 
 func TestStopSignalKeepsTheFirstSignal(t *testing.T) {
 	t.Parallel()
