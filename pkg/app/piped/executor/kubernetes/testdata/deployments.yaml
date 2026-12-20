@@ -85,7 +85,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: simple-canary
-  creationTimestamp: 
 spec:
   replicas: 9
   selector:
@@ -95,7 +94,6 @@ spec:
   strategy: {}
   template:
     metadata:
-      creationTimestamp: 
       labels:
         app: simple
         pipecd.dev/variant: canary-variant
