@@ -51,6 +51,9 @@ func TestMain(m *testing.M) {
 
 	if err := pool.Client.Ping(); err != nil {
 		if isDockerUnavailable(err) {
+			if os.Getenv("CI") == "true" {
+				log.Fatalf("Docker is required in CI but is unavailable: %s", err)
+			}
 			dockerSkipReason = fmt.Sprintf("Docker is unavailable; skipping pkg/oci registry tests: %s", err)
 			log.Print(dockerSkipReason)
 			os.Exit(m.Run())
