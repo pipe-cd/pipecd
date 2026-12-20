@@ -182,25 +182,44 @@ func (s *store) onUpdateResource(oldObj, obj *unstructured.Unstructured) {
 
 	// If a resource managed by PipeCD loses or changes its application annotation
 	// or gains owner references, remove it from the previous application's managingNodes.
+	// Only the informer matching original-api-version is authoritative for cleanup so
+	// delayed events from secondary informers cannot delete a restored node or association.
 	if oldAppID != "" && len(oldOwners) == 0 && (appID != oldAppID || len(owners) > 0) {
-		now := time.Now()
 		key := provider.MakeResourceKey(oldObj)
+		oldOrigAPIVersion := oldObj.GetAnnotations()[provider.LabelOriginalAPIVersion]
+		newOrigAPIVersion := obj.GetAnnotations()[provider.LabelOriginalAPIVersion]
+		if oldOrigAPIVersion != key.APIVersion {
+			if newOrigAPIVersion != key.APIVersion || (appID == "" && len(owners) == 0) {
+				return
+			}
+		} else {
+			now := time.Now()
+			var (
+				event model.KubernetesResourceStateEvent
+				ok    bool
+				stale bool
+			)
 
-		s.mu.Lock()
-		app := s.apps[oldAppID]
-		if appID == "" {
-			delete(s.resources, uid)
-		}
-		s.mu.Unlock()
+			s.mu.Lock()
+			if app := s.apps[oldAppID]; app != nil {
+				event, ok, stale = app.deleteManagingResourceIfMatch(uid, key.APIVersion, now)
+			}
+			if !stale && appID == "" {
+				if r, exists := s.resources[uid]; exists && r.appID == oldAppID {
+					delete(s.resources, uid)
+				}
+			}
+			s.mu.Unlock()
 
-		if app != nil {
-			if event, ok := app.deleteManagingResource(uid, key, now); ok {
+			if stale {
+				return
+			}
+			if ok {
 				s.addEvent(&event)
 			}
-		}
-
-		if appID == "" && len(owners) == 0 {
-			return
+			if appID == "" && len(owners) == 0 {
+				return
+			}
 		}
 	}
 

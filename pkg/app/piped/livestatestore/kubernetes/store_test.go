@@ -15,7 +15,9 @@
 package kubernetes
 
 import (
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -199,6 +201,7 @@ func TestStore_OnUpdateResource_MultiAPIVersionInformer(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore()
+	it := s.newEventIterator()
 
 	v1Obj := makeUnstructuredDeployment("uid-1", map[string]string{
 		provider.LabelApplication:        "app-1",
@@ -206,6 +209,7 @@ func TestStore_OnUpdateResource_MultiAPIVersionInformer(t *testing.T) {
 	})
 	s.onAddResource(v1Obj)
 	require.Len(t, s.GetAppLiveManifests("app-1"), 1)
+	require.Len(t, it.Next(10), 1)
 
 	// Secondary informer delivers the same object under a different APIVersion while
 	// original-api-version is still "apps/v1": must not remove or overwrite the apps/v1 entry.
@@ -219,14 +223,264 @@ func TestStore_OnUpdateResource_MultiAPIVersionInformer(t *testing.T) {
 	require.Len(t, live, 1)
 	assert.Equal(t, "apps/v1", live[0].Key.APIVersion)
 
-	// If original-api-version is deleted, even an update from the secondary informer removes it.
+	// A delayed original-api-version removal from the secondary informer must not delete
+	// a node managed by the authoritative apps/v1 informer (even if remove+restore already
+	// happened on apps/v1 before the secondary event arrived).
 	betaDeleted := makeUnstructuredDeployment("uid-1", map[string]string{
 		provider.LabelApplication: "app-1",
 	})
 	betaDeleted.SetAPIVersion("extensions/v1beta1")
 	s.onUpdateResource(betaNew, betaDeleted)
 
+	live = s.GetAppLiveManifests("app-1")
+	require.Len(t, live, 1)
+	assert.Equal(t, "apps/v1", live[0].Key.APIVersion)
+	assert.Empty(t, it.Next(10))
+
+	// When the authoritative informer observes original-api-version removed, the node is deleted.
+	v1Deleted := makeUnstructuredDeployment("uid-1", map[string]string{
+		provider.LabelApplication: "app-1",
+	})
+	s.onUpdateResource(v1Obj, v1Deleted)
+
 	assert.Empty(t, s.GetAppLiveManifests("app-1"))
+	events := it.Next(10)
+	require.Len(t, events, 1)
+	assert.Equal(t, model.KubernetesResourceStateEvent_DELETED, events[0].Type)
+}
+
+func TestStore_OnUpdateResource_StaleSecondaryInvalidation(t *testing.T) {
+	t.Parallel()
+
+	testcases := []struct {
+		name      string
+		makeStale func(oldObj *unstructured.Unstructured) *unstructured.Unstructured
+		makeAuth  func() *unstructured.Unstructured
+	}{
+		{
+			name: "application annotation removed",
+			makeStale: func(_ *unstructured.Unstructured) *unstructured.Unstructured {
+				obj := makeUnstructuredDeployment("uid-1", map[string]string{
+					provider.LabelOriginalAPIVersion: "apps/v1",
+				})
+				obj.SetAPIVersion("extensions/v1beta1")
+				return obj
+			},
+			makeAuth: func() *unstructured.Unstructured {
+				return makeUnstructuredDeployment("uid-1", map[string]string{
+					provider.LabelOriginalAPIVersion: "apps/v1",
+				})
+			},
+		},
+		{
+			name: "application annotation reassigned",
+			makeStale: func(_ *unstructured.Unstructured) *unstructured.Unstructured {
+				obj := makeUnstructuredDeployment("uid-1", map[string]string{
+					provider.LabelApplication:        "app-2",
+					provider.LabelOriginalAPIVersion: "apps/v1",
+				})
+				obj.SetAPIVersion("extensions/v1beta1")
+				return obj
+			},
+			makeAuth: func() *unstructured.Unstructured {
+				return makeUnstructuredDeployment("uid-1", map[string]string{
+					provider.LabelApplication:        "app-2",
+					provider.LabelOriginalAPIVersion: "apps/v1",
+				})
+			},
+		},
+		{
+			name: "original-api-version annotation removed",
+			makeStale: func(_ *unstructured.Unstructured) *unstructured.Unstructured {
+				obj := makeUnstructuredDeployment("uid-1", map[string]string{
+					provider.LabelApplication: "app-1",
+				})
+				obj.SetAPIVersion("extensions/v1beta1")
+				return obj
+			},
+			makeAuth: func() *unstructured.Unstructured {
+				return makeUnstructuredDeployment("uid-1", map[string]string{
+					provider.LabelApplication: "app-1",
+				})
+			},
+		},
+		{
+			name: "owner reference added",
+			makeStale: func(oldObj *unstructured.Unstructured) *unstructured.Unstructured {
+				obj := oldObj.DeepCopy()
+				obj.SetAPIVersion("extensions/v1beta1")
+				_ = unstructured.SetNestedSlice(obj.Object, []any{
+					map[string]any{
+						"apiVersion": "apps/v1",
+						"kind":       "ReplicaSet",
+						"name":       "rs-1",
+						"uid":        "uid-rs",
+					},
+				}, "metadata", "ownerReferences")
+				return obj
+			},
+			makeAuth: func() *unstructured.Unstructured {
+				obj := makeUnstructuredDeployment("uid-1", map[string]string{
+					provider.LabelApplication:        "app-1",
+					provider.LabelOriginalAPIVersion: "apps/v1",
+				})
+				_ = unstructured.SetNestedSlice(obj.Object, []any{
+					map[string]any{
+						"apiVersion": "apps/v1",
+						"kind":       "ReplicaSet",
+						"name":       "rs-1",
+						"uid":        "uid-rs",
+					},
+				}, "metadata", "ownerReferences")
+				return obj
+			},
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newTestStore()
+			it := s.newEventIterator()
+
+			v1Obj := makeUnstructuredDeployment("uid-1", map[string]string{
+				provider.LabelApplication:        "app-1",
+				provider.LabelOriginalAPIVersion: "apps/v1",
+			})
+			s.onAddResource(v1Obj)
+			require.Len(t, it.Next(10), 1)
+
+			// Authoritative informer observes removal and restoration before secondary
+			// informer delivers the delayed removal event.
+			authRemoved := tc.makeAuth()
+			s.onUpdateResource(v1Obj, authRemoved)
+			s.onUpdateResource(authRemoved, v1Obj)
+			_ = it.Next(10)
+
+			betaOld := v1Obj.DeepCopy()
+			betaOld.SetAPIVersion("extensions/v1beta1")
+			betaRemoved := tc.makeStale(betaOld)
+			s.onUpdateResource(betaOld, betaRemoved)
+
+			live := s.GetAppLiveManifests("app-1")
+			require.Len(t, live, 1)
+			assert.Equal(t, "apps/v1", live[0].Key.APIVersion)
+			assert.Empty(t, s.GetAppLiveManifests("app-2"))
+			assert.Empty(t, it.Next(10))
+
+			s.mu.RLock()
+			res, ok := s.resources["uid-1"]
+			s.mu.RUnlock()
+			require.True(t, ok)
+			assert.Equal(t, "app-1", res.appID)
+		})
+	}
+}
+
+func TestAppNodes_AddManagingResource_APIVersionMigrationRace(t *testing.T) {
+	t.Parallel()
+
+	for range 200 {
+		a := &appNodes{
+			appID:         "app-1",
+			managingNodes: make(map[string]node),
+			dependedNodes: make(map[string]node),
+			version:       &model.ApplicationLiveStateVersion{},
+		}
+		now := time.Now()
+
+		betaObj := makeUnstructuredDeployment("uid-1", map[string]string{
+			provider.LabelApplication:        "app-1",
+			provider.LabelOriginalAPIVersion: "extensions/v1beta1",
+		})
+		betaObj.SetAPIVersion("extensions/v1beta1")
+		_, ok := a.addManagingResource("uid-1", provider.MakeResourceKey(betaObj), betaObj, now)
+		require.True(t, ok)
+
+		// Both informers observe the migrated object with original-api-version=apps/v1.
+		// Regardless of goroutine scheduling, informer A must never delete informer B's node.
+		migratedA := makeUnstructuredDeployment("uid-1", map[string]string{
+			provider.LabelApplication:        "app-1",
+			provider.LabelOriginalAPIVersion: "apps/v1",
+		})
+		migratedA.SetAPIVersion("extensions/v1beta1")
+		migratedB := makeUnstructuredDeployment("uid-1", map[string]string{
+			provider.LabelApplication:        "app-1",
+			provider.LabelOriginalAPIVersion: "apps/v1",
+		})
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			a.addManagingResource("uid-1", provider.MakeResourceKey(migratedA), migratedA, now)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			a.addManagingResource("uid-1", provider.MakeResourceKey(migratedB), migratedB, now)
+		}()
+		close(start)
+		wg.Wait()
+
+		nodes := a.getManagingNodes()
+		require.Contains(t, nodes, "uid-1")
+		assert.Equal(t, "apps/v1", nodes["uid-1"].key.APIVersion)
+	}
+}
+
+func TestStore_OnUpdateResource_APIVersionMigrationStaleAppRemovalRace(t *testing.T) {
+	t.Parallel()
+
+	for range 200 {
+		s := newTestStore()
+		betaObj := makeUnstructuredDeployment("uid-1", map[string]string{
+			provider.LabelApplication:        "app-1",
+			provider.LabelOriginalAPIVersion: "extensions/v1beta1",
+		})
+		betaObj.SetAPIVersion("extensions/v1beta1")
+		s.onAddResource(betaObj)
+
+		betaRemoved := makeUnstructuredDeployment("uid-1", map[string]string{
+			provider.LabelOriginalAPIVersion: "extensions/v1beta1",
+		})
+		betaRemoved.SetAPIVersion("extensions/v1beta1")
+
+		v1Old := makeUnstructuredDeployment("uid-1", map[string]string{
+			provider.LabelApplication:        "app-1",
+			provider.LabelOriginalAPIVersion: "apps/v1",
+		})
+		v1New := v1Old.DeepCopy()
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			s.onUpdateResource(betaObj, betaRemoved)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			s.onUpdateResource(v1Old, v1New)
+		}()
+		close(start)
+		wg.Wait()
+
+		live := s.GetAppLiveManifests("app-1")
+		require.Len(t, live, 1)
+		assert.Equal(t, "apps/v1", live[0].Key.APIVersion)
+
+		s.mu.RLock()
+		res, ok := s.resources["uid-1"]
+		s.mu.RUnlock()
+		require.True(t, ok)
+		assert.Equal(t, "app-1", res.appID)
+	}
 }
 
 func TestStore_OnUpdateResource_DependedResourceRetainsAppID(t *testing.T) {
