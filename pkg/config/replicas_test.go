@@ -113,6 +113,24 @@ func TestReplicasUnmarshal(t *testing.T) {
 			expected:    nil,
 			expectedErr: fmt.Errorf("invalid replicas: strconv.Atoi: parsing \"1a\": invalid syntax"),
 		},
+		{
+			name:        "negative number",
+			input:       "{\"Replicas\": -1}",
+			expected:    nil,
+			expectedErr: fmt.Errorf("invalid replicas: must not be negative: -1"),
+		},
+		{
+			name:        "negative number by string",
+			input:       "{\"Replicas\":\"-2\"}",
+			expected:    nil,
+			expectedErr: fmt.Errorf("invalid replicas: must not be negative: \"-2\""),
+		},
+		{
+			name:        "negative percentage",
+			input:       "{\"Replicas\":\"-50%\"}",
+			expected:    nil,
+			expectedErr: fmt.Errorf("invalid replicas: must not be negative: %s", "\"-50%\""),
+		},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
