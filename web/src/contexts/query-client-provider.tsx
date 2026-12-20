@@ -1,5 +1,7 @@
 import {
   MutationCache,
+  Mutation,
+  Query,
   QueryCache,
   QueryClient,
   QueryClientProvider,
@@ -34,7 +36,7 @@ const QueryClientWrap: FC<PropsWithChildren<unknown>> = ({ children }) => {
   );
 
   const handleQueryError = useCallback(
-    (err: unknown, query): void => {
+    (err: unknown, query: Query): void => {
       if (query.meta && query.meta.preventGlobalError) {
         return;
       }
@@ -44,7 +46,12 @@ const QueryClientWrap: FC<PropsWithChildren<unknown>> = ({ children }) => {
   );
 
   const handleMutationError = useCallback(
-    (err: unknown, _variables, _context, mutation) => {
+    (
+      err: unknown,
+      _variables: unknown,
+      _context: unknown,
+      mutation: Mutation<unknown, unknown, unknown, unknown>
+    ) => {
       if (mutation.meta && mutation.meta.preventGlobalError) {
         return;
       }
