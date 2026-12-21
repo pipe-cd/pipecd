@@ -87,8 +87,6 @@
     }
 }
 
-// X (formerly Twitter) logo. Font Awesome 5 bundled with Docsy has no fa-x-twitter,
-// so render the glyph via an SVG mask that inherits the current text color.
 .fab.fa-x-twitter::before {
   content: "";
   display: inline-block;
