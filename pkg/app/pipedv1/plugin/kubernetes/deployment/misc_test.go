@@ -304,6 +304,12 @@ func TestGenerateVariantWorkloadManifests(t *testing.T) {
 			configmapsFile: "testdata/variant_workload_manifests/configmaps.yaml",
 			secretsFile:    "testdata/variant_workload_manifests/secrets.yaml",
 		},
+		{
+			name:           "Has configmap and secret in a projected volume",
+			manifestsFile:  "testdata/variant_workload_manifests/projected-volume-deployments.yaml",
+			configmapsFile: "testdata/variant_workload_manifests/configmaps.yaml",
+			secretsFile:    "testdata/variant_workload_manifests/secrets.yaml",
+		},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
