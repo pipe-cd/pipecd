@@ -15,8 +15,11 @@
 package deployment
 
 import (
+	"context"
+	"errors"
 	"testing"
 
+	"github.com/pipe-cd/piped-plugin-sdk-go/logpersister/logpersistertest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -458,4 +461,118 @@ metadata:
 
 	assert.Equal(t, "bar", origCfg.Labels["foo"], "original label should remain unchanged")
 	assert.Equal(t, "changed", copiedCfg.Labels["foo"], "copied label should be updated")
+}
+
+type fakeResourceDeleter struct {
+	errsByKey map[string]error
+	called    []string
+}
+
+func (f *fakeResourceDeleter) Delete(_ context.Context, k provider.ResourceKey) error {
+	f.called = append(f.called, k.String())
+	if err, ok := f.errsByKey[k.String()]; ok {
+		return err
+	}
+	return nil
+}
+
+func TestDeleteResources(t *testing.T) {
+	t.Parallel()
+
+	manifests := mustParseManifests(t, `
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cm-1
+  namespace: default
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cm-2
+  namespace: default
+`)
+	require.Len(t, manifests, 2)
+	key1 := manifests[0].Key()
+	key2 := manifests[1].Key()
+	deleteErr := errors.New("permission denied")
+
+	testcases := []struct {
+		name       string
+		keys       []provider.ResourceKey
+		errsByKey  map[string]error
+		wantCount  int
+		wantErr    bool
+		wantErrIs  error
+		wantCalled []string
+	}{
+		{
+			name:       "empty keys",
+			keys:       nil,
+			wantCount:  0,
+			wantErr:    false,
+			wantCalled: nil,
+		},
+		{
+			name:       "all succeed",
+			keys:       []provider.ResourceKey{key1, key2},
+			wantCount:  2,
+			wantErr:    false,
+			wantCalled: []string{key1.String(), key2.String()},
+		},
+		{
+			name: "not found is skipped without error",
+			keys: []provider.ResourceKey{key1, key2},
+			errsByKey: map[string]error{
+				key1.String(): provider.ErrNotFound,
+			},
+			wantCount:  1,
+			wantErr:    false,
+			wantCalled: []string{key1.String(), key2.String()},
+		},
+		{
+			name: "partial failure continues best-effort cleanup and returns error",
+			keys: []provider.ResourceKey{key1, key2},
+			errsByKey: map[string]error{
+				key1.String(): deleteErr,
+			},
+			wantCount:  1,
+			wantErr:    true,
+			wantErrIs:  deleteErr,
+			wantCalled: []string{key1.String(), key2.String()},
+		},
+		{
+			name: "all fail",
+			keys: []provider.ResourceKey{key1, key2},
+			errsByKey: map[string]error{
+				key1.String(): deleteErr,
+				key2.String(): deleteErr,
+			},
+			wantCount:  0,
+			wantErr:    true,
+			wantErrIs:  deleteErr,
+			wantCalled: []string{key1.String(), key2.String()},
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			deleter := &fakeResourceDeleter{errsByKey: tc.errsByKey}
+			lp := logpersistertest.NewTestLogPersister(t)
+
+			gotCount, err := deleteResources(t.Context(), lp, deleter, tc.keys)
+			assert.Equal(t, tc.wantCount, gotCount)
+			assert.Equal(t, tc.wantCalled, deleter.called)
+			if tc.wantErr {
+				require.Error(t, err)
+				if tc.wantErrIs != nil {
+					assert.ErrorIs(t, err, tc.wantErrIs)
+				}
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
 }
