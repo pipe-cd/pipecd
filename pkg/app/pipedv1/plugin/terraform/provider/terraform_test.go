@@ -243,6 +243,51 @@ Plan: 1 to import, 2 to add, 3 to change, 4 to destroy.
 			expectedErr: false,
 		},
 		{
+			name: "data source whose type and name contain resource",
+			planResult: &PlanResult{
+				Adds: 1,
+				PlanOutput: `
+Terraform used the selected providers to generate the following execution plan. Resource actions are indicated with the following symbols:
+  + create
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # data.azurerm_resource_group.resource_group will be read during apply
+  # (depends on a resource or a module with changes pending)
+ <= data "azurerm_resource_group" "resource_group" {
+      + id       = (known after apply)
+      + location = (known after apply)
+      + name     = "example"
+    }
+
+  # azurerm_resource_group.example will be created
+  + resource "azurerm_resource_group" "example" {
+      + id       = (known after apply)
+      + location = "westeurope"
+      + name     = "example"
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+`,
+			},
+			expected: `  # data.azurerm_resource_group.resource_group will be read during apply
+  # (depends on a resource or a module with changes pending)
+ <= data "azurerm_resource_group" "resource_group" {
++       id       = (known after apply)
++       location = (known after apply)
++       name     = "example"
+    }
+  # azurerm_resource_group.example will be created
+    resource "azurerm_resource_group" "example" {
++       id       = (known after apply)
++       location = "westeurope"
++       name     = "example"
+    }
+Plan: 1 to add, 0 to change, 0 to destroy.
+`,
+		},
+		{
 			name: "New outputs",
 			planResult: &PlanResult{
 				HasStateChanges: true,
