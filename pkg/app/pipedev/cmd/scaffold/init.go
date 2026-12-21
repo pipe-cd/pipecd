@@ -16,6 +16,7 @@ package scaffold
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
@@ -39,7 +40,12 @@ func NewCommand() *cobra.Command {
 		Example: `  pipedev init --name my-plugin --module github.com/your-org/my-plugin
   pipedev init --name my-plugin --module github.com/your-org/my-plugin --stages MY_PREPARE,MY_CHECK`,
 		// Without this, "--stages A B" would drop B silently.
-		Args: cobra.NoArgs,
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return fmt.Errorf("unexpected arguments %v (hint: separate --stages with commas, e.g. A,B)", args)
+			}
+			return nil
+		},
 		RunE: cli.WithContext(i.run),
 	}
 

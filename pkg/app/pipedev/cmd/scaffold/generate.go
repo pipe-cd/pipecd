@@ -56,10 +56,10 @@ type plugin struct {
 // stage is one stage of the generated plugin, for example MY_STAGE with
 // stageMyStage, executeMyStage and my_stage_stage.go.
 type stage struct {
-	Name   string
-	Const  string
-	Method string
-	File   string
+	Name      string
+	ConstName string
+	Method    string
+	File      string
 }
 
 func newPlugin(name, modulePath string, stageNames []string) (*plugin, error) {
@@ -83,10 +83,13 @@ func newPlugin(name, modulePath string, stageNames []string) (*plugin, error) {
 		}
 		s := newStage(n)
 		// A1 and A_1 both become stageA1.
-		if other, ok := seen[s.Const]; ok {
+		if other, ok := seen[s.ConstName]; ok {
+			if other == n {
+				return nil, fmt.Errorf("duplicate stage %q", n)
+			}
 			return nil, fmt.Errorf("stages %q and %q would generate the same Go identifier", other, n)
 		}
-		seen[s.Const] = n
+		seen[s.ConstName] = n
 		p.Stages = append(p.Stages, s)
 	}
 	return p, nil
@@ -99,9 +102,9 @@ func newStage(name string) stage {
 		pascal += strings.ToUpper(w[:1]) + w[1:]
 	}
 	return stage{
-		Name:   name,
-		Const:  "stage" + pascal,
-		Method: "execute" + pascal,
+		Name:      name,
+		ConstName: "stage" + pascal,
+		Method:    "execute" + pascal,
 		// Without the suffix, RUN_TEST would become run_test.go and PLUGIN would
 		// overwrite plugin.go.
 		File: lower + "_stage.go",

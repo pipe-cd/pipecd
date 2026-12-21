@@ -42,7 +42,7 @@ func TestNewPlugin(t *testing.T) {
 			name:       "the default stage is named after the plugin",
 			plugin:     "my-plugin",
 			module:     module,
-			wantStages: []stage{{Name: "MY_PLUGIN_RUN", Const: "stageMyPluginRun", Method: "executeMyPluginRun", File: "my_plugin_run_stage.go"}},
+			wantStages: []stage{{Name: "MY_PLUGIN_RUN", ConstName: "stageMyPluginRun", Method: "executeMyPluginRun", File: "my_plugin_run_stage.go"}},
 		},
 		{
 			name:   "stages keep the given order",
@@ -50,8 +50,8 @@ func TestNewPlugin(t *testing.T) {
 			module: module,
 			stages: []string{"RUN_TEST", "CHECK2"},
 			wantStages: []stage{
-				{Name: "RUN_TEST", Const: "stageRunTest", Method: "executeRunTest", File: "run_test_stage.go"},
-				{Name: "CHECK2", Const: "stageCheck2", Method: "executeCheck2", File: "check2_stage.go"},
+				{Name: "RUN_TEST", ConstName: "stageRunTest", Method: "executeRunTest", File: "run_test_stage.go"},
+				{Name: "CHECK2", ConstName: "stageCheck2", Method: "executeCheck2", File: "check2_stage.go"},
 			},
 		},
 		{
@@ -98,6 +98,13 @@ func TestNewPlugin(t *testing.T) {
 			module:  module,
 			stages:  []string{"MY_STAGE\n"},
 			wantErr: "invalid stage name",
+		},
+		{
+			name:    "the same stage is given twice",
+			plugin:  "my-plugin",
+			module:  module,
+			stages:  []string{"MY_STAGE", "MY_STAGE"},
+			wantErr: `duplicate stage "MY_STAGE"`,
 		},
 		{
 			name:    "two stages generate the same identifier",
@@ -213,12 +220,15 @@ func TestGeneratedPluginBuilds(t *testing.T) {
 		sdk    string
 	}{
 		{name: "default stage"},
-		{name: "stages named like files that Go treats specially", stages: []string{"RUN_TEST", "RUN_LINUX_ARM64", "PLUGIN", "MAIN"}},
+		{name: "stages named like files that Go treats specially", stages: []string{"RUN_TEST", "RUN_LINUX_ARM64", "PLUGIN", "MAIN"}, sdk: inTreeSDK},
 		{name: "in-tree SDK", sdk: inTreeSDK},
 	}
 	// Not parallel, so that they share the build cache.
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			if testing.Short() && tc.sdk == "" {
+				t.Skip("skipping published SDK build in -short mode")
+			}
 			dir := t.TempDir()
 			require.NoError(t, write(dir, generateFiles(t, tc.stages...)))
 

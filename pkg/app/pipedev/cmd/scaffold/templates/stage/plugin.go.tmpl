@@ -11,7 +11,7 @@ import (
 // all the plugins registered in a piped.
 const (
 {{- range .Stages}}
-	{{.Const}} = "{{.Name}}"
+	{{.ConstName}} = "{{.Name}}"
 {{- end}}
 )
 
@@ -21,7 +21,7 @@ type plugin struct{}
 func (p *plugin) FetchDefinedStages() []string {
 	return []string{
 {{- range .Stages}}
-		{{.Const}},
+		{{.ConstName}},
 {{- end}}
 	}
 }
@@ -48,7 +48,7 @@ func (p *plugin) BuildPipelineSyncStages(ctx context.Context, _ sdk.ConfigNone, 
 func (p *plugin) ExecuteStage(ctx context.Context, _ sdk.ConfigNone, _ sdk.DeployTargetsNone, input *sdk.ExecuteStageInput[struct{}]) (*sdk.ExecuteStageResponse, error) {
 	switch input.Request.StageName {
 {{- range .Stages}}
-	case {{.Const}}:
+	case {{.ConstName}}:
 		return &sdk.ExecuteStageResponse{
 			Status: p.{{.Method}}(ctx, input),
 		}, nil

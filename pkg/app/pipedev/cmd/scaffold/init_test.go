@@ -44,7 +44,7 @@ func TestInit(t *testing.T) {
 		{
 			name:    "stages are separated by a space",
 			args:    []string{"--name", "my-plugin", "--module", "example.com/my-plugin", "--stages", "MY_PREPARE", "MY_CHECK"},
-			wantErr: `unknown command "MY_CHECK"`,
+			wantErr: "unexpected arguments [MY_CHECK] (hint: separate --stages with commas",
 		},
 		{
 			name:    "invalid name",
