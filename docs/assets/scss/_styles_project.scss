@@ -86,3 +86,129 @@
         }
     }
 }
+
+.release-timeline {
+  list-style: none;
+  margin: 1.25rem 0 2rem;
+  padding: 0 0 0 1.75rem;
+  position: relative;
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: 0.45rem;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    width: 2px;
+    background: #e3e6ee;
+  }
+
+  li {
+    position: relative;
+    margin: 0 0 1.25rem;
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: -1.6rem;
+      top: 0.35rem;
+      width: 0.8rem;
+      height: 0.8rem;
+      border-radius: 50%;
+      background: $primary;
+      box-shadow: 0 0 0 3px $white;
+    }
+
+  }
+
+  .rt-date {
+    display: block;
+    font-size: 0.85rem;
+    color: #6b7280;
+  }
+
+  .rt-title {
+    font-weight: 600;
+  }
+
+  .rt-tag {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    vertical-align: 0.1rem;
+    color: #1f2433;
+    background: #eceef3;
+  }
+
+  .rt-desc {
+    display: block;
+    color: #3a3f4b;
+  }
+}
+
+.contributor-wheel {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  margin: 1.5rem auto 2rem;
+
+  .cw-center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    aspect-ratio: 1 / 1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: $primary;
+    color: $white;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    box-shadow: 0 4px 14px rgba(40, 55, 120, 0.25);
+  }
+
+  .cw-num {
+    font-size: clamp(1.4rem, 5vw, 2.6rem);
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .cw-label {
+    margin-top: 0.3rem;
+    font-size: clamp(0.55rem, 1.6vw, 0.85rem);
+    line-height: 1.2;
+    opacity: 0.9;
+  }
+
+  .cw-avatar {
+    position: absolute;
+    aspect-ratio: 1 / 1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    transition: transform 0.15s ease;
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #eceef3;
+      box-shadow: 0 1px 3px rgba(31, 36, 51, 0.18);
+    }
+
+    &:hover,
+    &:focus-visible {
+      z-index: 2;
+      transform: translate(-50%, -50%) scale(1.25);
+
+      img {
+        box-shadow: 0 0 0 2px $white, 0 0 0 4px $primary;
+      }
+    }
+  }
+}
