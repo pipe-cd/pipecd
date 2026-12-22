@@ -49,6 +49,7 @@ func FindContainerImages(m Manifest) []string {
 //
 // It looks for configmaps in the following fields:
 // - spec.template.spec.volumes.configMap.name
+// - spec.template.spec.volumes.projected.sources.configMap.name
 // - spec.template.spec.initContainers.env.valueFrom.configMapKeyRef.name
 // - spec.template.spec.initContainers.envFrom.configMapRef.name
 // - spec.template.spec.containers.env.valueFrom.configMapKeyRef.name
@@ -57,6 +58,10 @@ func FindReferencingConfigMaps(m Manifest) []string {
 	var configMaps []string
 
 	if n := nestedStringSlice(m.body.Object, "spec", "template", "spec", "volumes", "configMap", "name"); len(n) > 0 {
+		configMaps = append(configMaps, n...)
+	}
+
+	if n := nestedStringSlice(m.body.Object, "spec", "template", "spec", "volumes", "projected", "sources", "configMap", "name"); len(n) > 0 {
 		configMaps = append(configMaps, n...)
 	}
 
@@ -84,6 +89,7 @@ func FindReferencingConfigMaps(m Manifest) []string {
 //
 // It looks for secrets in the following fields:
 // - spec.template.spec.volumes.secret.secretName
+// - spec.template.spec.volumes.projected.sources.secret.name
 // - spec.template.spec.initContainers.env.valueFrom.secretKeyRef.name
 // - spec.template.spec.initContainers.envFrom.secretRef.name
 // - spec.template.spec.containers.env.valueFrom.secretKeyRef.name
@@ -92,6 +98,10 @@ func FindReferencingSecrets(m Manifest) []string {
 	var secrets []string
 
 	if n := nestedStringSlice(m.body.Object, "spec", "template", "spec", "volumes", "secret", "secretName"); len(n) > 0 {
+		secrets = append(secrets, n...)
+	}
+
+	if n := nestedStringSlice(m.body.Object, "spec", "template", "spec", "volumes", "projected", "sources", "secret", "name"); len(n) > 0 {
 		secrets = append(secrets, n...)
 	}
 
