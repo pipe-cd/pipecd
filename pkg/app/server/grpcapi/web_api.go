@@ -928,7 +928,7 @@ func (a *WebAPI) ListDeployments(ctx context.Context, req *webservice.ListDeploy
 	}
 	// Repeat the query until the number of filtered deployments reaches the page size,
 	// or until it finishes scanning to page_min_updated_at.
-	for len(filtered) < pageSize {
+	for len(filtered) < pageSize && cursor != "" {
 		options.Cursor = cursor
 		deployments, cursor, err = a.deploymentStore.List(ctx, options)
 		if err != nil {
@@ -938,17 +938,36 @@ func (a *WebAPI) ListDeployments(ctx context.Context, req *webservice.ListDeploy
 		if len(deployments) == 0 {
 			break
 		}
-		for _, d := range deployments {
-			if d.ContainLabels(labels) {
-				filtered = append(filtered, d)
+		for i, d := range deployments {
+			if !d.ContainLabels(labels) {
+				continue
 			}
+			filtered = append(filtered, d)
+			if len(filtered) == pageSize {
+				if i < len(deployments)-1 {
+					cursor, err = datastore.EncodeCursor(orders, map[string]any{
+						"UpdatedAt": d.UpdatedAt,
+						"Id":        d.Id,
+					})
+					if err != nil {
+						a.logger.Error("failed to encode deployment pagination cursor", zap.Error(err))
+						return nil, status.Error(codes.Internal, "failed to encode pagination cursor")
+					}
+				}
+				return &webservice.ListDeploymentsResponse{
+					Deployments: filtered,
+					Cursor:      cursor,
+				}, nil
+			}
+		}
+		if len(deployments) < pageSize {
+			break
 		}
 		// We've already specified UpdatedAt >= req.PageMinUpdatedAt, so we need to check just equality.
 		if deployments[len(deployments)-1].UpdatedAt == req.PageMinUpdatedAt {
 			break
 		}
 	}
-	// TODO: Think about possibility that the response of ListDeployments exceeds the page size
 	return &webservice.ListDeploymentsResponse{
 		Deployments: filtered,
 		Cursor:      cursor,
