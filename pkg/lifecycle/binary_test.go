@@ -116,11 +116,13 @@ func TestCommandDone(t *testing.T) {
 	})
 
 	t.Run("Done is already closed once GracefulStop returns", func(t *testing.T) {
-		cmd, err := RunBinary(context.TODO(), "sh", []string{"/bin/sleep", "1m"})
+		cmd, err := RunBinary(context.TODO(), "/bin/sleep", []string{"1m"})
 		require.NoError(t, err)
 		require.NotNil(t, cmd)
 
-		cmd.GracefulStop(time.Nanosecond)
+		// Make sure that GracefulStop is what terminates the process.
+		require.True(t, cmd.IsRunning())
+		cmd.GracefulStop(time.Second)
 
 		select {
 		case <-cmd.Done():
