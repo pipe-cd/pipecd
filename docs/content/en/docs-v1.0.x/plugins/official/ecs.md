@@ -51,6 +51,7 @@ ECS deployments involve three distinct IAM roles. Confusing them is a common sou
     "ecs:UpdateService",
     "ecs:DescribeServices",
     "ecs:RegisterTaskDefinition",
+    "ecs:DeregisterTaskDefinition",
     "ecs:DescribeTaskDefinition",
     "ecs:CreateTaskSet",
     "ecs:UpdateServicePrimaryTaskSet",
@@ -58,12 +59,14 @@ ECS deployments involve three distinct IAM roles. Confusing them is a common sou
     "ecs:DescribeTaskSets",
     "ecs:ListTasks",
     "ecs:DescribeTasks",
-    "ecs:RunTasks",
+    "ecs:RunTask",
     "ecs:ListTagsForResource",
     "ecs:TagResource",
     "ecs:UntagResource",
+    "elasticloadbalancing:DescribeTargetGroups",
     "elasticloadbalancing:DescribeListeners",
     "elasticloadbalancing:DescribeRules",
+    "elasticloadbalancing:ModifyListener",
     "elasticloadbalancing:ModifyRule",
     "iam:PassRole"
   ],
@@ -345,8 +348,10 @@ spec:
 
       # 5. Wait for manual approval before completing the rollout.
       - name: WAIT_APPROVAL
+        timeout: 1h
         with:
-          timeout: 1h
+          approvers:
+            - user-a
 
       # 6. Promote: update the PRIMARY task set to the new version.
       #    Primary still receives 50% traffic during rollout.
@@ -396,8 +401,10 @@ spec:
 
       # 2. Wait for approval before cutting over traffic.
       - name: WAIT_APPROVAL
+        timeout: 1h
         with:
-          timeout: 1h
+          approvers:
+            - user-a
 
       # 3. Cut over: send 100% of traffic to green (canary target group).
       #    Blue tasks are still running as a fallback.
