@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
@@ -68,7 +69,12 @@ func (p *Plugin) executeK8sPrimaryRolloutStage(ctx context.Context, input *sdk.E
 	}
 	lp.Successf("Successfully loaded %d manifests", len(manifests))
 
-	var primaryManifests []provider.Manifest
+	var (
+		primaryManifests []provider.Manifest
+		// The manifests that this stage leaves to K8S_TRAFFIC_ROUTING.
+		// They are still defined in Git, so they must not be pruned.
+		unappliedManifests []provider.Manifest
+	)
 	routingMethod := kubeconfig.DetermineKubernetesTrafficRoutingMethod(appCfg.TrafficRouting)
 	switch routingMethod {
 	case kubeconfig.KubernetesTrafficRoutingMethodPodSelector:
@@ -96,6 +102,7 @@ func (p *Plugin) executeK8sPrimaryRolloutStage(ctx context.Context, input *sdk.E
 		primaryManifests = make([]provider.Manifest, 0, len(manifests)-1)
 		for _, m := range manifests {
 			if m.Key() == trafficRoutingManifests[0].Key() {
+				unappliedManifests = append(unappliedManifests, m)
 				continue
 			}
 			primaryManifests = append(primaryManifests, m)
@@ -187,7 +194,7 @@ func (p *Plugin) executeK8sPrimaryRolloutStage(ctx context.Context, input *sdk.E
 
 	lp.Successf("Successfully loaded %d live resources", len(namespacedLiveResources)+len(clusterScopedLiveResources))
 
-	removeKeys := provider.FindRemoveResources(primaryManifests, namespacedLiveResources, clusterScopedLiveResources)
+	removeKeys := provider.FindRemoveResources(slices.Concat(primaryManifests, unappliedManifests), namespacedLiveResources, clusterScopedLiveResources)
 	if len(removeKeys) == 0 {
 		lp.Info("There are no live resources should be removed")
 		return sdk.StageStatusSuccess
