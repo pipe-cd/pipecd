@@ -399,10 +399,120 @@ Changes to Outputs:
         app = "web"
 ~   }
 +   text = <<-EOT
-        first
-        second
-    EOT
++       first
++
++       second
++   EOT
 -   url  = "https://example.com" -> null
+`,
+		},
+		{
+			name: "text of multi-line strings is kept",
+			planResult: &PlanResult{
+				Changes:         1,
+				HasStateChanges: true,
+				PlanOutput: `
+Terraform will perform the following actions:
+
+  # terraform_data.web will be updated in-place
+  ~ resource "terraform_data" "web" {
+        id     = "web"
+      ~ input  = <<-EOT
+            one
+          - - old
+          + - two
+        EOT
+      ~ output = <<-EOT
+            one
+            - old
+        EOT -> (known after apply)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  + added   = <<-EOT
+        first
+        - flag
+        block {
+          + plus
+        ]
+    EOT
+  ~ changed = <<-EOT
+        - flag
+      - old
+      + new
+        }
+    EOT
+  - gone    = <<-EOT
+        bye
+        + now
+    EOT -> null
+  + list    = [
+      + <<-EOT
+            a
+            - b
+        EOT,
+      + "c",
+    ]
+`,
+			},
+			expected: `  # terraform_data.web will be updated in-place
+    resource "terraform_data" "web" {
+        id     = "web"
+~       input  = <<-EOT
+            one
+-           - old
++           - two
+~       EOT
+~       output = <<-EOT
+            one
+            - old
+~       EOT -> (known after apply)
+    }
+Plan: 0 to add, 1 to change, 0 to destroy.
+Changes to Outputs:
++   added   = <<-EOT
++       first
++       - flag
++       block {
++         + plus
++       ]
++   EOT
+~   changed = <<-EOT
+        - flag
+-       old
++       new
+        }
+~   EOT
+-   gone    = <<-EOT
+-       bye
+-       + now
+-   EOT -> null
++   list    = [
++       <<-EOT
++           a
++           - b
++       EOT,
++       "c",
++   ]
+`,
+		},
+		{
+			name: "output named resource",
+			planResult: &PlanResult{
+				HasStateChanges: true,
+				PlanOutput: `
+Changes to Outputs:
+  + resource = {
+      + name = "web"
+    }
+`,
+			},
+			expected: `Changes to Outputs:
++   resource = {
++       name = "web"
++   }
 `,
 		},
 	}
