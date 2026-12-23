@@ -215,7 +215,8 @@ func (s *scheduler) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		controllermetrics.UpdateDeploymentStatus(s.deployment, model.DeploymentStatus_DEPLOYMENT_RUNNING)
+		deploymentStatus = model.DeploymentStatus_DEPLOYMENT_RUNNING
+		controllermetrics.UpdateDeploymentStatus(s.deployment, deploymentStatus)
 
 		// notify the deployment started event
 		users, groups, err := s.getApplicationNotificationMentions(model.NotificationEventType_EVENT_DEPLOYMENT_STARTED)
@@ -239,7 +240,6 @@ func (s *scheduler) Run(ctx context.Context) error {
 		lastStage       *model.PipelineStage
 		statusReason    = "The deployment was completed successfully"
 	)
-	deploymentStatus = model.DeploymentStatus_DEPLOYMENT_SUCCESS
 
 	repoCfg := config.PipedRepository{
 		RepoID: s.deployment.GitPath.Repo.Id,
@@ -449,6 +449,13 @@ func (s *scheduler) Run(ctx context.Context) error {
 		return nil
 	}
 
+	// Mark the deployment as succeeded only after the stage loop completes
+	// without cancellation, failure, or termination.
+	if deploymentStatus != model.DeploymentStatus_DEPLOYMENT_CANCELLED &&
+		deploymentStatus != model.DeploymentStatus_DEPLOYMENT_FAILURE {
+		deploymentStatus = model.DeploymentStatus_DEPLOYMENT_SUCCESS
+	}
+
 	// When the deployment has completed but not successful,
 	// we start rollback stage if the auto-rollback option is true.
 	if deploymentStatus == model.DeploymentStatus_DEPLOYMENT_CANCELLED ||
@@ -500,6 +507,7 @@ func (s *scheduler) Run(ctx context.Context) error {
 				case <-ctx.Done():
 					handler.Terminate()
 					<-doneCh
+					deploymentStatus = model.DeploymentStatus_DEPLOYMENT_ROLLING_BACK
 					return nil
 
 				case <-doneCh:
