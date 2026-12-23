@@ -217,7 +217,7 @@ Found yourself? Take a screenshot and share it on social media. You helped build
 
 Anyone can join, including people new to open source:
 
-- Say hi in [`#pipecd`](https://cloud-native.slack.com/archives/C01B27F9T0X) on the [CNCF Slack](https://communityinviter.com/apps/cloud-native/cncf).
+- Say hi in [`#pipecd`](https://cloud-native.slack.com/archives/C01B27F9T0X) on the [CNCF Slack](https://slack.cncf.io).
 - Pick up a [`good first issue`](https://github.com/pipe-cd/pipecd/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22).
 - Come to a [community meeting](https://bit.ly/pipecd-mtg-notes) and tell us what you are deploying.
 - Follow us on [X](https://x.com/pipecd_dev), [LinkedIn](https://www.linkedin.com/company/pipecd/) and [YouTube](https://www.youtube.com/@pipe-cd).
