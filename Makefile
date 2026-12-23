@@ -45,6 +45,7 @@ ifndef MOD
 	$(BUILD_ENV) go build $(BUILD_OPTS) -o ./.artifacts/piped$(BIN_SUFFIX) ./cmd/piped
 	$(BUILD_ENV) go build $(BUILD_OPTS) -o ./.artifacts/launcher$(BIN_SUFFIX) ./cmd/launcher
 	$(BUILD_ENV) go build $(BUILD_OPTS) -o ./.artifacts/pipectl$(BIN_SUFFIX) ./cmd/pipectl
+	$(BUILD_ENV) go build $(BUILD_OPTS) -o ./.artifacts/pipedev$(BIN_SUFFIX) ./cmd/pipedev
 	$(BUILD_ENV) go build $(BUILD_OPTS) -o ./.artifacts/helloworld$(BIN_SUFFIX) ./cmd/helloworld
 else
 	$(BUILD_ENV) go build $(BUILD_OPTS) -o ./.artifacts/$(MOD)$(BIN_SUFFIX) ./cmd/$(MOD)
@@ -208,7 +209,7 @@ run/site:
 # Lint commands
 
 .PHONY: lint
-lint: lint/go lint/web lint/helm ## Run all linters (Go, web, helm)
+lint: lint/go lint/web lint/helm lint/docs ## Run all linters (Go, web, helm, docs)
 
 
 .PHONY: lint/go
@@ -239,6 +240,11 @@ lint/helm:
 	@for dir in $$(find ./manifests -mindepth 1 -maxdepth 1 -type d); do \
 		helm lint $$dir || exit $$?; \
 	done
+
+.PHONY: lint/docs
+lint/docs: FILES ?=
+lint/docs: ## Lint changed docs for style and accessibility. eg: make lint/docs FILES="docs/content/en/docs-dev/foo.md" BASE=upstream/master
+	./hack/lint-docs.sh $(FILES)
 
 # Update commands
 

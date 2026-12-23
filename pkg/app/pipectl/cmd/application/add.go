@@ -85,15 +85,9 @@ func (c *add) run(ctx context.Context, input cli.Input) error {
 		return fmt.Errorf("unsupported application kind %s", c.appKind)
 	}
 
-	labels := make(map[string]string)
-	if c.labels != "" {
-		labelsList := strings.SplitSeq(c.labels, ",")
-		for label := range labelsList {
-			parts := strings.Split(label, "=")
-			if len(parts) == 2 {
-				labels[parts[0]] = parts[1]
-			}
-		}
+	labels, err := parseApplicationLabels(c.labels)
+	if err != nil {
+		return err
 	}
 
 	req := &apiservice.AddApplicationRequest{
@@ -119,4 +113,25 @@ func (c *add) run(ctx context.Context, input cli.Input) error {
 
 	input.Logger.Info(fmt.Sprintf("Successfully added application id = %s", resp.ApplicationId))
 	return nil
+}
+
+// parseApplicationLabels accepts comma-separated key=value pairs.
+// A value may contain "=". Keys and values are trimmed. An entry that is
+// not key=value is an error so the application is not created without labels.
+func parseApplicationLabels(raw string) (map[string]string, error) {
+	labels := make(map[string]string)
+	if strings.TrimSpace(raw) == "" {
+		return labels, nil
+	}
+	for label := range strings.SplitSeq(raw, ",") {
+		label = strings.TrimSpace(label)
+		key, value, ok := strings.Cut(label, "=")
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if !ok || key == "" {
+			return nil, fmt.Errorf("invalid label %q, must be key=value", label)
+		}
+		labels[key] = value
+	}
+	return labels, nil
 }

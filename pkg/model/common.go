@@ -14,15 +14,25 @@
 
 package model
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// enumNames returns the names of an enum ordered by their numbers,
+// so that callers get the same order on every call.
+func enumNames(names map[int32]string) []string {
+	out := make([]string, 0, len(names))
+	for _, number := range slices.Sorted(maps.Keys(names)) {
+		out = append(out, names[number])
+	}
+	return out
+}
 
 // ApplicationKindStrings returns a list of available deployment kinds in string.
 func ApplicationKindStrings() []string {
-	out := make([]string, 0, len(ApplicationKind_value))
-	for k := range ApplicationKind_value {
-		out = append(out, k)
-	}
-	return out
+	return enumNames(ApplicationKind_name)
 }
 
 func (ak ApplicationKind) ToRollbackKind() RollbackKind {
@@ -71,9 +81,5 @@ func SyncStrategyFromString(s string) (SyncStrategy, error) {
 
 // SyncStrategyStrings returns a list of available sync strategies in string.
 func SyncStrategyStrings() []string {
-	out := make([]string, 0, len(SyncStrategy_value))
-	for s := range SyncStrategy_value {
-		out = append(out, s)
-	}
-	return out
+	return enumNames(SyncStrategy_name)
 }

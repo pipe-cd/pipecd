@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // applyInterruptGracePeriod is how long a cancelled apply is given to exit after
@@ -210,8 +211,7 @@ func (r PlanResult) Render() (string, error) {
 		// The outermost nest does not have a sign.
 		if tail == '{' && len(curlyBracketStack) == 0 {
 			// Terraform's outermost block would be resource block.
-			deadline := strings.Index(string(r), "resource")
-			for i := range deadline {
+			for i := range resourceKeywordIndex(r) {
 				r[i] = ' '
 			}
 		}
@@ -246,6 +246,21 @@ func (r PlanResult) Render() (string, error) {
 	}
 
 	return rendered.String(), nil
+}
+
+// resourceKeywordIndex returns the index of the "resource" keyword that opens a
+// resource block, or -1 when the line opens another kind of block, such as a
+// data source read during apply, whose type or name may contain "resource".
+func resourceKeywordIndex(r []rune) int {
+	for i, c := range r {
+		if unicode.IsLetter(c) {
+			if strings.HasPrefix(string(r[i:]), "resource ") {
+				return i
+			}
+			return -1
+		}
+	}
+	return -1
 }
 
 // Return rune at the top of the stack, or r in case of error.
