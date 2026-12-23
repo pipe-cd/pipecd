@@ -17,10 +17,15 @@ package livestate
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+	"github.com/pipe-cd/piped-plugin-sdk-go/toolregistry/toolregistrytest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/terraform/config"
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/terraform/provider"
@@ -120,4 +125,87 @@ func TestGetLivestate_DriftDetectionDisabled(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, sdk.ApplicationSyncStateUnknown, got.SyncState.Status)
 	assert.Equal(t, "Drift detection is disabled for deploy target tf-target", got.SyncState.ShortReason)
+}
+
+// A plan can change the state without an action on a resource. Terraform then counts nothing,
+// but the application is still out of sync.
+func TestGetLivestate_OnlyStateChanges(t *testing.T) {
+	t.Parallel()
+
+	const state = `{
+  "version": 4,
+  "terraform_version": "1.12.0",
+  "serial": 1,
+  "lineage": "00000000-0000-0000-0000-000000000000",
+  "outputs": {},
+  "resources": [{
+    "mode": "managed",
+    "type": "terraform_data",
+    "name": "old",
+    "provider": "provider[\"terraform.io/builtin/terraform\"]",
+    "instances": [{
+      "schema_version": 0,
+      "attributes": {"id": "web", "input": null, "output": null, "triggers_replace": null}
+    }]
+  }]
+}`
+
+	testcases := []struct {
+		name       string
+		main       string
+		state      string
+		wantReason string
+	}{
+		{
+			name: "new output",
+			main: `output "url" {
+  value = "https://example.com"
+}
+`,
+			wantReason: "Changes to Outputs:\n+   url = \"https://example.com\"\n",
+		},
+		{
+			name:  "moved resource",
+			state: state,
+			main: `resource "terraform_data" "new" {}
+
+moved {
+  from = terraform_data.old
+  to   = terraform_data.new
+}
+`,
+			wantReason: "  # terraform_data.old has moved to terraform_data.new\n",
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			appDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(appDir, "main.tf"), []byte(tc.main), 0o644))
+			if tc.state != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(appDir, "terraform.tfstate"), []byte(tc.state), 0o644))
+			}
+
+			p := &Plugin{}
+			got, err := p.GetLivestate(context.Background(), nil, []*sdk.DeployTarget[config.DeployTargetConfig]{{Name: "dt-1"}}, &sdk.GetLivestateInput[config.ApplicationConfigSpec]{
+				Request: sdk.GetLivestateRequest[config.ApplicationConfigSpec]{
+					DeploymentSource: sdk.DeploymentSource[config.ApplicationConfigSpec]{
+						ApplicationDirectory: appDir,
+						CommitHash:           "1234567890abcdef",
+						ApplicationConfig: &sdk.ApplicationConfig[config.ApplicationConfigSpec]{
+							Spec: &config.ApplicationConfigSpec{TerraformVersion: "1.12.0"},
+						},
+					},
+				},
+				Client: sdk.NewClient(nil, "terraform", "app-id", "", nil, toolregistrytest.NewTestToolRegistry(t)),
+				Logger: zap.NewNop(),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, sdk.ApplicationSyncStateOutOfSync, got.SyncState.Status)
+			assert.Equal(t, "There are changes to the Terraform state that are not synced (no changes to the infrastructure)", got.SyncState.ShortReason)
+			assert.Contains(t, got.SyncState.Reason, tc.wantReason)
+		})
+	}
 }

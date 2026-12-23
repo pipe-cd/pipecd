@@ -174,26 +174,44 @@ func (r PlanResult) NoChanges() bool {
 	return r.Adds == 0 && r.Changes == 0 && r.Destroys == 0 && r.Imports == 0 && !r.HasStateChanges
 }
 
+// Render returns the changes in the plan as a diff, with the signs at the beginning of the lines:
+// first the actions on resources, then the changes to outputs.
 func (r PlanResult) Render() (string, error) {
-	terraformDiffStart := "Terraform will perform the following actions:"
-	if !strings.Contains(r.PlanOutput, terraformDiffStart) {
+	actions, err := r.resourceActions()
+	if err != nil {
+		return "", err
+	}
+	return renderDiff(actions + "\n" + r.outputChanges()), nil
+}
+
+// outputChanges returns the part of the plan that lists the changes to outputs.
+// It ends before the next line that is not indented.
+func (r PlanResult) outputChanges() string {
+	loc := planHasOutputsRegex.FindStringIndex(r.PlanOutput)
+	if loc == nil {
+		return ""
+	}
+	changes := r.PlanOutput[loc[0]:]
+	if end := planUnindentedLineRegex.FindStringIndex(changes[loc[1]-loc[0]:]); end != nil {
+		changes = changes[:loc[1]-loc[0]+end[0]]
+	}
+	return changes
+}
+
+// resourceActions returns the part of the plan that lists the actions on resources, up to the line that counts them.
+func (r PlanResult) resourceActions() (string, error) {
+	_, actions, ok := strings.Cut(r.PlanOutput, "Terraform will perform the following actions:")
+	if !ok {
 		return "", nil
 	}
-	startIndex := strings.Index(r.PlanOutput, terraformDiffStart) + len(terraformDiffStart)
-
-	terraformDiffEnd := fmt.Sprintf("Plan: %d to import, %d to add, %d to change, %d to destroy.", r.Imports, r.Adds, r.Changes, r.Destroys)
-	endIndex := strings.Index(r.PlanOutput, terraformDiffEnd) + len(terraformDiffEnd)
-	if endIndex < startIndex {
-		terraformDiffEnd = fmt.Sprintf("Plan: %d to add, %d to change, %d to destroy.", r.Adds, r.Changes, r.Destroys)
-		endIndex = strings.Index(r.PlanOutput, terraformDiffEnd) + len(terraformDiffEnd)
-	}
-
-	if endIndex < startIndex {
+	loc := planHasChangeRegex.FindStringIndex(actions)
+	if loc == nil {
 		return "", fmt.Errorf("unable to parse Terraform plan result")
 	}
+	return actions[:loc[1]], nil
+}
 
-	out := r.PlanOutput[startIndex:endIndex]
-
+func renderDiff(out string) string {
 	var rendered strings.Builder
 	var curlyBracketStack []rune
 	var squareBracketStack []rune
@@ -245,7 +263,7 @@ func (r PlanResult) Render() (string, error) {
 		rendered.WriteString("\n")
 	}
 
-	return rendered.String(), nil
+	return rendered.String()
 }
 
 // resourceKeywordIndex returns the index of the "resource" keyword that opens a
@@ -344,6 +362,8 @@ var (
 	// Keep this regex for backward compatibility.
 	planHasChangeRegex  = regexp.MustCompile(`(?m)^Plan:(?: (\d+) to import,)?? (\d+) to add, (\d+) to change, (\d+) to destroy\.$`)
 	planHasOutputsRegex = regexp.MustCompile(`(?m)^Changes to Outputs:$`)
+
+	planUnindentedLineRegex = regexp.MustCompile(`(?m)^\S`)
 )
 
 // Borrowed from https://github.com/acarl005/stripansi

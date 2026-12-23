@@ -88,6 +88,10 @@ func makeSyncState(r provider.PlanResult, commit string) (sdk.ApplicationSyncSta
 
 	total := r.Imports + r.Adds + r.Destroys + r.Changes
 	shortReason := fmt.Sprintf("There are %d manifests that are not synced (%d imports, %d adds, %d deletes, %d changes)", total, r.Imports, r.Adds, r.Destroys, r.Changes)
+	if total == 0 {
+		// For example a new output, or a resource that was only renamed with a moved block.
+		shortReason = "There are changes to the Terraform state that are not synced (no changes to the infrastructure)"
+	}
 	if len(commit) >= 7 {
 		commit = commit[:7]
 	}
