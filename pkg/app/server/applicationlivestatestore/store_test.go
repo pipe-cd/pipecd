@@ -26,15 +26,9 @@ import (
 	"github.com/pipe-cd/pipecd/pkg/model"
 )
 
-// TestPatchKubernetesApplicationLiveState_OutOfOrderEvents proves that a single
-// call carrying two events for the same application, where an older event
-// happens to come after a newer one (e.g. because it was redelivered by a
-// retry), does not let the older event overwrite the state the newer one
-// already applied.
-//
-// This can genuinely happen: the piped-side reporter batches events and
-// resends unacknowledged ones, so a duplicate/stale event landing after a
-// fresher one for the same resource is not a made-up scenario.
+// TestPatchKubernetesApplicationLiveState_OutOfOrderEvents checks that an older
+// event placed after a newer one for the same resource in a single request does
+// not overwrite the newer state.
 func TestPatchKubernetesApplicationLiveState_OutOfOrderEvents(t *testing.T) {
 	s := &store{
 		cache:  &applicationLiveStateCache{backend: memorycache.NewCache()},
@@ -67,10 +61,10 @@ func TestPatchKubernetesApplicationLiveState_OutOfOrderEvents(t *testing.T) {
 		SnapshotVersion: &newerVersion,
 		State:           &model.KubernetesResourceState{Id: "pod-1", HealthStatus: model.KubernetesResourceState_HEALTHY},
 	}
-	// A stale redelivery of the first change (the crash), arriving in the
-	// same batch AFTER the recovery event above.
+	// The older change (the crash), placed in the same batch AFTER the
+	// recovery event above.
 	staleCrashEvent := &model.KubernetesResourceStateEvent{
-		Id:              "event-crash-retry",
+		Id:              "event-crash",
 		ApplicationId:   appID,
 		Type:            model.KubernetesResourceStateEvent_ADD_OR_UPDATED,
 		SnapshotVersion: &baseVersion,
@@ -86,7 +80,57 @@ func TestPatchKubernetesApplicationLiveState_OutOfOrderEvents(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got.Kubernetes.Resources, 1)
 	assert.Equal(t, model.KubernetesResourceState_HEALTHY, got.Kubernetes.Resources[0].HealthStatus,
-		"the stale retried event must not overwrite the newer state that was already applied in this same batch")
+		"the older event must not overwrite the newer state that was already applied in this same batch")
+}
+
+// TestPatchKubernetesApplicationLiveState_OutOfOrderEventsOfDifferentResources
+// checks that an older event of one resource is still applied when a newer event
+// of another resource in the same application comes before it.
+func TestPatchKubernetesApplicationLiveState_OutOfOrderEventsOfDifferentResources(t *testing.T) {
+	s := &store{
+		cache:  &applicationLiveStateCache{backend: memorycache.NewCache()},
+		logger: zap.NewNop(),
+	}
+
+	const appID = "app-1"
+	require.NoError(t, s.cache.Put(appID, &model.ApplicationLiveStateSnapshot{
+		ApplicationId: appID,
+		Kind:          model.ApplicationKind_KUBERNETES,
+		Version:       &model.ApplicationLiveStateVersion{Timestamp: 100, Index: 0},
+		Kubernetes:    &model.KubernetesApplicationLiveState{},
+	}))
+
+	podA := &model.KubernetesResourceStateEvent{
+		Id:              "event-pod-a",
+		ApplicationId:   appID,
+		Type:            model.KubernetesResourceStateEvent_ADD_OR_UPDATED,
+		SnapshotVersion: &model.ApplicationLiveStateVersion{Timestamp: 100, Index: 2},
+		State:           &model.KubernetesResourceState{Id: "pod-a", HealthStatus: model.KubernetesResourceState_HEALTHY},
+	}
+	podB := &model.KubernetesResourceStateEvent{
+		Id:              "event-pod-b",
+		ApplicationId:   appID,
+		Type:            model.KubernetesResourceStateEvent_ADD_OR_UPDATED,
+		SnapshotVersion: &model.ApplicationLiveStateVersion{Timestamp: 100, Index: 1},
+		State:           &model.KubernetesResourceState{Id: "pod-b", HealthStatus: model.KubernetesResourceState_HEALTHY},
+	}
+	events := []*model.KubernetesResourceStateEvent{podA, podB}
+
+	s.PatchKubernetesApplicationLiveState(context.Background(), events)
+
+	got, err := s.GetStateSnapshot(context.Background(), appID)
+	require.NoError(t, err)
+
+	ids := make([]string, 0, len(got.Kubernetes.Resources))
+	for _, r := range got.Kubernetes.Resources {
+		ids = append(ids, r.Id)
+	}
+	assert.ElementsMatch(t, []string{"pod-a", "pod-b"}, ids)
+	assert.Equal(t, int64(2), got.Version.Index)
+
+	// The slice given by the caller must keep its order.
+	assert.Same(t, podA, events[0])
+	assert.Same(t, podB, events[1])
 }
 
 func TestMergeKubernetesResourceStatesOnAddOrUpdated(t *testing.T) {

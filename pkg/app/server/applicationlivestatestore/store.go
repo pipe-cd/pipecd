@@ -17,6 +17,7 @@ package applicationlivestatestore
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"go.uber.org/zap"
 
@@ -91,6 +92,22 @@ func (s *store) PutStateSnapshot(ctx context.Context, snapshot *model.Applicatio
 }
 
 func (s *store) PatchKubernetesApplicationLiveState(ctx context.Context, events []*model.KubernetesResourceStateEvent) {
+	// Apply the events from the oldest to the newest version. The baseline below
+	// is shared by all resources of an application, so without this order an
+	// event could be skipped just because a newer event of another resource
+	// came first. Sort a copy to leave the slice of the caller untouched.
+	events = slices.Clone(events)
+	slices.SortStableFunc(events, func(a, b *model.KubernetesResourceStateEvent) int {
+		switch {
+		case a.SnapshotVersion.IsBefore(b.SnapshotVersion):
+			return -1
+		case b.SnapshotVersion.IsBefore(a.SnapshotVersion):
+			return 1
+		default:
+			return 0
+		}
+	})
+
 	snapshots := make(map[string]*model.ApplicationLiveStateSnapshot)
 	for _, ev := range events {
 		snapshot, ok := snapshots[ev.ApplicationId]
@@ -117,10 +134,8 @@ func (s *store) PatchKubernetesApplicationLiveState(ctx context.Context, events 
 		case model.KubernetesResourceStateEvent_DELETED:
 			snapshot.Kubernetes.Resources = mergeKubernetesResourceStatesOnDeleted(snapshot.Kubernetes.Resources, ev)
 		}
-		// Advance the in-memory baseline to this event's version so that, within
-		// this same batch, an older or duplicate event for the same application
-		// (e.g. redelivered after a retry) is correctly recognized as stale and
-		// skipped by the check above instead of overwriting the newer state.
+		// Advance the baseline so that events older than this one are recognized
+		// as stale by the check above when they arrive in a later request.
 		snapshot.Version = ev.SnapshotVersion
 	}
 
