@@ -298,18 +298,19 @@ func GetExitCode(err error) int {
 var terraformErrorRegex = regexp.MustCompile(`(?m)^(?:│ )?Error: `)
 
 // NewCommandError returns an error for a failed Terraform command that also says why it failed.
-// The error of the process is only its exit code, and Terraform writes the reason to its output. The reason is left out
-// when the output is empty.
+// The error of the process is only its exit code, and Terraform writes the reason to its output.
 func NewCommandError(command string, err error, output string) error {
 	err = fmt.Errorf("failed to execute 'terraform %s' (%w)", command, err)
 
 	output = stripAnsiCodes(output)
-	if loc := terraformErrorRegex.FindStringIndex(output); loc != nil {
-		output = output[loc[0]:]
+	loc := terraformErrorRegex.FindStringIndex(output)
+	if loc == nil {
+		// Don't fall back to the whole output. It begins with the command line, whose flags can contain secrets.
+		return err
 	}
 
 	var reason strings.Builder
-	for line := range strings.Lines(output) {
+	for line := range strings.Lines(output[loc[0]:]) {
 		line = strings.TrimRight(line, " \r\n")
 		if line == "╷" || line == "╵" {
 			continue
@@ -320,10 +321,7 @@ func NewCommandError(command string, err error, output string) error {
 		reason.WriteString(line)
 		reason.WriteString("\n")
 	}
-	if r := strings.TrimSpace(reason.String()); r != "" {
-		return fmt.Errorf("%w\n%s", err, r)
-	}
-	return err
+	return fmt.Errorf("%w\n%s", err, strings.TrimSpace(reason.String()))
 }
 
 func (t *Terraform) Plan(ctx context.Context, w io.Writer) (PlanResult, error) {

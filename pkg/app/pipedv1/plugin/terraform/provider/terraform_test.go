@@ -231,9 +231,14 @@ func TestNewCommandError(t *testing.T) {
 			want:   "failed to execute 'terraform plan' (exit status 1)\nError: first\n\nError: second",
 		},
 		{
+			name:   "the command line is left out",
+			output: "terraform plan -var=token=secret\nError: Invalid reference\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: Invalid reference",
+		},
+		{
 			name:   "output without an error message",
-			output: "signal received\n",
-			want:   "failed to execute 'terraform plan' (exit status 1)\nsignal received",
+			output: "terraform plan -var=token=secret\ndata.x.y: Reading...\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)",
 		},
 	}
 
