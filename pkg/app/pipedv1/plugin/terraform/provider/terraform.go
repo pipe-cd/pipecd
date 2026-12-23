@@ -25,7 +25,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 )
+
+// applyInterruptGracePeriod is how long a cancelled apply is given to exit after
+// it is interrupted. Terraform uses that time to write its state and release the
+// state lock, and it is only killed if it is still running afterwards.
+var applyInterruptGracePeriod = time.Minute
 
 type options struct {
 	noColor  bool
@@ -187,7 +194,7 @@ func (r PlanResult) Render() (string, error) {
 
 	out := r.PlanOutput[startIndex:endIndex]
 
-	rendered := ""
+	var rendered strings.Builder
 	var curlyBracketStack []rune
 	var squareBracketStack []rune
 
@@ -204,8 +211,7 @@ func (r PlanResult) Render() (string, error) {
 		// The outermost nest does not have a sign.
 		if tail == '{' && len(curlyBracketStack) == 0 {
 			// Terraform's outermost block would be resource block.
-			deadline := strings.Index(string(r), "resource")
-			for i := 0; i < deadline; i++ {
+			for i := range resourceKeywordIndex(r) {
 				r[i] = ' '
 			}
 		}
@@ -235,11 +241,26 @@ func (r PlanResult) Render() (string, error) {
 			r[0] = signMatchBracket(&squareBracketStack, r[0])
 		}
 
-		rendered += string(r)
-		rendered += "\n"
+		rendered.WriteString(string(r))
+		rendered.WriteString("\n")
 	}
 
-	return rendered, nil
+	return rendered.String(), nil
+}
+
+// resourceKeywordIndex returns the index of the "resource" keyword that opens a
+// resource block, or -1 when the line opens another kind of block, such as a
+// data source read during apply, whose type or name may contain "resource".
+func resourceKeywordIndex(r []rune) int {
+	for i, c := range r {
+		if unicode.IsLetter(c) {
+			if strings.HasPrefix(string(r[i:]), "resource ") {
+				return i
+			}
+			return -1
+		}
+	}
+	return -1
 }
 
 // Return rune at the top of the stack, or r in case of error.
@@ -398,6 +419,13 @@ func (t *Terraform) Apply(ctx context.Context, w io.Writer) error {
 	cmd.Dir = t.dir
 	cmd.Stdout = w
 	cmd.Stderr = w
+	// Killing terraform in the middle of an apply leaves the state lock held on
+	// remote backends and drops the resources it had not yet saved to the state,
+	// so interrupt it instead when ctx is cancelled.
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(os.Interrupt)
+	}
+	cmd.WaitDelay = applyInterruptGracePeriod
 
 	env := append(os.Environ(), t.options.sharedEnvs...)
 	env = append(env, t.options.applyEnvs...)

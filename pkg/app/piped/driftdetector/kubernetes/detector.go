@@ -47,7 +47,7 @@ type secretDecrypter interface {
 }
 
 type reporter interface {
-	ReportApplicationSyncState(ctx context.Context, appID string, state model.ApplicationSyncState) error
+	ReportApplicationSyncState(ctx context.Context, appID string, state *model.ApplicationSyncState) error
 }
 
 type Detector interface {
@@ -167,7 +167,12 @@ func (d *detector) check(ctx context.Context) {
 		// Start checking all applications in this repository.
 		for _, app := range apps {
 			if err := d.checkApplication(ctx, app, gitRepo, headCommit); err != nil {
-				d.logger.Error(fmt.Sprintf("failed to check application: %s", app.Id), zap.Error(err))
+				// Suppress this error when the context is already canceled (e.g. piped
+				// is shutting down), since it's expected in that case regardless of
+				// whether it actually stems from the cancellation.
+				if ctx.Err() == nil {
+					d.logger.Error(fmt.Sprintf("failed to check application: %s", app.Id), zap.Error(err))
+				}
 			}
 
 			// Reset the app dir to the head commit.
@@ -180,11 +185,17 @@ func (d *detector) check(ctx context.Context) {
 				zap.String("app-path", app.GitPath.Path),
 			)
 			if err := gitRepo.CleanPath(ctx, app.GitPath.Path); err != nil {
-				d.logger.Error("failed to clean partially cloned repository",
-					zap.String("repo-id", repoID),
-					zap.String("app-id", app.Id),
-					zap.String("app-path", app.GitPath.Path),
-					zap.Error(err))
+				// This clean is only partial; the entire cleanup is performed elsewhere,
+				// so suppress the error when the context is already canceled (e.g. piped
+				// is shutting down), since it's expected in that case regardless of
+				// whether it actually stems from the cancellation.
+				if ctx.Err() == nil {
+					d.logger.Error("failed to clean partially cloned repository",
+						zap.String("repo-id", repoID),
+						zap.String("app-id", app.Id),
+						zap.String("app-path", app.GitPath.Path),
+						zap.Error(err))
+				}
 			}
 		}
 	}
@@ -257,7 +268,7 @@ func (d *detector) loadHeadManifests(ctx context.Context, app *model.Application
 
 		gds, ok := cfg.GetGenericApplication()
 		if !ok {
-			return nil, fmt.Errorf("unsupport application kind %s", cfg.Kind)
+			return nil, fmt.Errorf("unsupported application kind %s", cfg.Kind)
 		}
 
 		var (
@@ -289,7 +300,7 @@ func (d *detector) loadHeadManifests(ctx context.Context, app *model.Application
 		if encryptionUsed {
 			templProcessors = append(templProcessors, sourceprocesser.NewSecretDecrypterProcessor(gds.Encryption, d.secretDecrypter))
 		}
-		// Then attaching configurated files to manifests.
+		// Then attaching configured files to manifests.
 		if attachmentUsed {
 			templProcessors = append(templProcessors, sourceprocesser.NewAttachmentProcessor(gds.Attachment))
 		}
@@ -382,9 +393,9 @@ func filterIgnoringManifests(manifests []provider.Manifest) []provider.Manifest 
 	return out
 }
 
-func makeSyncState(r *provider.DiffListResult, commit string) model.ApplicationSyncState {
+func makeSyncState(r *provider.DiffListResult, commit string) *model.ApplicationSyncState {
 	if r.NoChange() {
-		return model.ApplicationSyncState{
+		return &model.ApplicationSyncState{
 			Status:      model.ApplicationSyncStatus_SYNCED,
 			ShortReason: "",
 			Reason:      "",
@@ -413,7 +424,7 @@ func makeSyncState(r *provider.DiffListResult, commit string) model.ApplicationS
 	})
 	b.WriteString(details)
 
-	return model.ApplicationSyncState{
+	return &model.ApplicationSyncState{
 		Status:      model.ApplicationSyncStatus_OUT_OF_SYNC,
 		ShortReason: shortReason,
 		Reason:      b.String(),
@@ -428,7 +439,7 @@ func (d *detector) getDriftDetectionConfig(repoDir string, app *model.Applicatio
 	}
 	gds, ok := cfg.GetGenericApplication()
 	if !ok {
-		return nil, fmt.Errorf("unsupport application kind %s", cfg.Kind)
+		return nil, fmt.Errorf("unsupported application kind %s", cfg.Kind)
 	}
 
 	return gds.DriftDetection, nil

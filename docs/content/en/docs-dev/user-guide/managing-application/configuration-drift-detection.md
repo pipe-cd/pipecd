@@ -54,7 +54,7 @@ This feature is automatically enabled for all applications.
 
 You can change the checking interval as well as [configure the notification](../../managing-piped/configuring-notifications/) for these events in `piped` configuration.
 
-Note: If you want to trigger deployment automatically when `OUT_OF_SYNC` occurs, see [Trigger configuration](./triggering-a-deployment/#trigger-configuration).
+Note: If you want to trigger deployment automatically when `OUT_OF_SYNC` occurs, see [Trigger configuration](/docs-dev/user-guide/managing-application/triggering-a-deployment/#trigger-configuration).
 
 ### Ignore drift detection for specific fields
 
@@ -77,7 +77,7 @@ spec:
         - args:
             - hi
             - hello
-          image: gcr.io/pipecd/helloworld:v1.0.0
+          image: ghcr.io/pipe-cd/helloworld:v0.48.0
           name: helloworld
 ```
 
