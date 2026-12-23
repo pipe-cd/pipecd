@@ -58,7 +58,7 @@ func newListCommand(root *command) *cobra.Command {
 	cmd.Flags().StringSliceVar(&c.appIds, "app-id", c.appIds, "The list of application ids to filter.")
 	cmd.Flags().StringSliceVar(&c.appKinds, "app-kind", c.appKinds, fmt.Sprintf("The list of application kinds to filter. (%s)", strings.Join(model.ApplicationKindStrings(), "|")))
 	cmd.Flags().StringVar(&c.appName, "app-name", c.appName, "The application name to filter.")
-	cmd.Flags().StringVar(&c.cursor, "cursor", c.cursor, "The cursor which returned by the previous request applications list.")
+	cmd.Flags().StringVar(&c.cursor, "cursor", c.cursor, "The cursor which returned by the previous request deployments list.")
 	cmd.Flags().Int32Var(&c.limit, "limit", 30, "Upper limit on the number of return values. Default value is 30.")
 	cmd.Flags().StringSliceVar(&c.labels, "label", c.labels, "The list of labels to filter. Expect input in the form KEY:VALUE.")
 
@@ -82,12 +82,9 @@ func (c *list) run(ctx context.Context, _ cli.Input) error {
 		}
 	}
 
-	labels := map[string]string{}
-	for _, label := range c.labels {
-		sp := strings.SplitN(label, ":", 2)
-		if len(sp) == 2 {
-			labels[sp[0]] = sp[1]
-		}
+	labels, err := parseDeploymentLabelFilters(c.labels)
+	if err != nil {
+		return err
 	}
 
 	cli, err := c.root.clientOptions.NewClient(ctx)
@@ -118,4 +115,22 @@ func (c *list) run(ctx context.Context, _ cli.Input) error {
 
 	fmt.Fprintln(c.stdout, string(bytes))
 	return nil
+}
+
+// parseDeploymentLabelFilters parses KEY:VALUE label filters.
+// A value may contain ":". Keys and values are trimmed. An entry that is
+// not KEY:VALUE is an error so malformed filters are not silently ignored.
+func parseDeploymentLabelFilters(raw []string) (map[string]string, error) {
+	labels := make(map[string]string, len(raw))
+	for _, label := range raw {
+		label = strings.TrimSpace(label)
+		key, value, ok := strings.Cut(label, ":")
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if !ok || key == "" {
+			return nil, fmt.Errorf("invalid label %q, must be KEY:VALUE", label)
+		}
+		labels[key] = value
+	}
+	return labels, nil
 }

@@ -71,12 +71,9 @@ func (c *list) run(ctx context.Context, _ cli.Input) error {
 		}
 	}
 
-	labels := map[string]string{}
-	for _, label := range c.labels {
-		sp := strings.SplitN(label, ":", 2)
-		if len(sp) == 2 {
-			labels[sp[0]] = sp[1]
-		}
+	labels, err := parseApplicationLabelFilters(c.labels)
+	if err != nil {
+		return err
 	}
 
 	cli, err := c.root.clientOptions.NewClient(ctx)
@@ -107,4 +104,22 @@ func (c *list) run(ctx context.Context, _ cli.Input) error {
 
 	fmt.Fprintln(c.stdout, string(bytes))
 	return nil
+}
+
+// parseApplicationLabelFilters parses KEY:VALUE label filters.
+// A value may contain ":". Keys and values are trimmed. An entry that is
+// not KEY:VALUE is an error so malformed filters are not silently ignored.
+func parseApplicationLabelFilters(raw []string) (map[string]string, error) {
+	labels := make(map[string]string, len(raw))
+	for _, label := range raw {
+		label = strings.TrimSpace(label)
+		key, value, ok := strings.Cut(label, ":")
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if !ok || key == "" {
+			return nil, fmt.Errorf("invalid label %q, must be KEY:VALUE", label)
+		}
+		labels[key] = value
+	}
+	return labels, nil
 }
