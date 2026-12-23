@@ -294,6 +294,38 @@ func GetExitCode(err error) int {
 	return 1
 }
 
+// terraformErrorRegex matches the first line of an error message, which newer versions of Terraform draw in a box.
+var terraformErrorRegex = regexp.MustCompile(`(?m)^(?:│ )?Error: `)
+
+// NewCommandError returns an error for a failed Terraform command that also says why it failed.
+// The error of the process is only its exit code, and Terraform writes the reason to its output. The reason is left out
+// when the output is empty.
+func NewCommandError(command string, err error, output string) error {
+	err = fmt.Errorf("failed to execute 'terraform %s' (%w)", command, err)
+
+	output = stripAnsiCodes(output)
+	if loc := terraformErrorRegex.FindStringIndex(output); loc != nil {
+		output = output[loc[0]:]
+	}
+
+	var reason strings.Builder
+	for line := range strings.Lines(output) {
+		line = strings.TrimRight(line, " \r\n")
+		if line == "╷" || line == "╵" {
+			continue
+		}
+		if boxed, ok := strings.CutPrefix(line, "│"); ok {
+			line = strings.TrimPrefix(boxed, " ")
+		}
+		reason.WriteString(line)
+		reason.WriteString("\n")
+	}
+	if r := strings.TrimSpace(reason.String()); r != "" {
+		return fmt.Errorf("%w\n%s", err, r)
+	}
+	return err
+}
+
 func (t *Terraform) Plan(ctx context.Context, w io.Writer) (PlanResult, error) {
 	commonArgs := t.makeCommonCommandArgs()
 	args := make([]string, 0, 3+len(commonArgs)+len(t.options.planFlags))

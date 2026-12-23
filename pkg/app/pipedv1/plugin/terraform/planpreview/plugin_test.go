@@ -19,6 +19,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
@@ -100,6 +101,73 @@ Note: You didn't use the -out option to save this plan, so Terraform can't guara
 			got := toResponse(tt.planResult, tt.planBuf, "dt-1")
 
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestGetPlanPreview_ReportsTerraformErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{
+			name: "plan fails",
+			config: `variable "replicas" {
+  type = number
+}
+
+resource "terraform_data" "example" {
+  input = var.replicas
+}
+`,
+			want: `failed to execute 'terraform plan' (exit status 1)
+Error: No value for required variable
+
+  on main.tf line 1:
+   1: variable "replicas" {
+
+The root module input variable "replicas" is not set, and has no default
+value. Use a -var or -var-file command line argument to provide a value for
+this variable.`,
+		},
+		{
+			name: "init fails",
+			config: `module "vpc" {
+  source = "./modules/vpc"
+}
+`,
+			want: `failed to execute 'terraform init' (exit status 1)
+Error: Unreadable module directory
+
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			appDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(appDir, "main.tf"), []byte(tt.config), 0o644))
+
+			p := &Plugin{}
+			_, err := p.GetPlanPreview(context.Background(), nil, []*sdk.DeployTarget[config.DeployTargetConfig]{{Name: "dt-1"}}, &sdk.GetPlanPreviewInput[config.ApplicationConfigSpec]{
+				Request: sdk.GetPlanPreviewRequest[config.ApplicationConfigSpec]{
+					TargetDeploymentSource: sdk.DeploymentSource[config.ApplicationConfigSpec]{
+						ApplicationDirectory: appDir,
+						ApplicationConfig: &sdk.ApplicationConfig[config.ApplicationConfigSpec]{
+							Spec: &config.ApplicationConfigSpec{TerraformVersion: "1.12.0"},
+						},
+					},
+				},
+				Client: sdk.NewClient(nil, "terraform", "app-id", "", nil, toolregistrytest.NewTestToolRegistry(t)),
+				Logger: zap.NewNop(),
+			})
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tt.want), "got: %s", err)
 		})
 	}
 }

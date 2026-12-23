@@ -16,6 +16,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -197,6 +198,52 @@ Note: You didn't use the -out option to save this plan, so Terraform can't guara
 			assert.Equal(t, tc.expectedErr, err != nil)
 			result.PlanOutput = ""
 			assert.Equal(t, tc.expected, result)
+		})
+	}
+}
+
+func TestNewCommandError(t *testing.T) {
+	t.Parallel()
+
+	exitErr := errors.New("exit status 1")
+	tests := []struct {
+		name   string
+		output string
+		want   string
+	}{
+		{
+			name: "no output",
+			want: "failed to execute 'terraform plan' (exit status 1)",
+		},
+		{
+			name:   "colored error in a box",
+			output: "data.x.y: Reading...\n\x1b[31m╷\x1b[0m\x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m\x1b[1m\x1b[31mError: \x1b[0m\x1b[0m\x1b[1mInvalid reference\x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m  on main.tf line 2:\n\x1b[31m╵\x1b[0m\x1b[0m\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: Invalid reference\n\n  on main.tf line 2:",
+		},
+		{
+			name:   "error without a box",
+			output: "Refreshing state...\n\nError: Invalid reference\n\n  on main.tf line 2:\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: Invalid reference\n\n  on main.tf line 2:",
+		},
+		{
+			name:   "every error is kept",
+			output: "╷\n│ Error: first\n│ \n╵\n╷\n│ Error: second\n│ \n╵\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: first\n\nError: second",
+		},
+		{
+			name:   "output without an error message",
+			output: "signal received\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nsignal received",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := NewCommandError("plan", exitErr, tt.output)
+			assert.EqualError(t, err, tt.want)
+			assert.ErrorIs(t, err, exitErr)
 		})
 	}
 }
