@@ -92,10 +92,12 @@ func (s *store) PutStateSnapshot(ctx context.Context, snapshot *model.Applicatio
 }
 
 func (s *store) PatchKubernetesApplicationLiveState(ctx context.Context, events []*model.KubernetesResourceStateEvent) {
-	// Apply the events from the oldest to the newest version. The baseline below
-	// is shared by all resources of an application, so without this order an
-	// event could be skipped just because a newer event of another resource
-	// came first. Sort a copy to leave the slice of the caller untouched.
+	// Apply the events from the oldest to the newest version so that an older
+	// event never overwrites a newer one in the same request.
+	//
+	// The snapshot version must not be moved forward here. It is shared by all
+	// resources of an application, so a delayed event of another resource would
+	// be skipped even though it has never been applied.
 	events = slices.Clone(events)
 	slices.SortStableFunc(events, func(a, b *model.KubernetesResourceStateEvent) int {
 		switch {
@@ -134,9 +136,6 @@ func (s *store) PatchKubernetesApplicationLiveState(ctx context.Context, events 
 		case model.KubernetesResourceStateEvent_DELETED:
 			snapshot.Kubernetes.Resources = mergeKubernetesResourceStatesOnDeleted(snapshot.Kubernetes.Resources, ev)
 		}
-		// Advance the baseline so that events older than this one are recognized
-		// as stale by the check above when they arrive in a later request.
-		snapshot.Version = ev.SnapshotVersion
 	}
 
 	for applicationID, snapshot := range snapshots {

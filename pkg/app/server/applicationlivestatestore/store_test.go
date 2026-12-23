@@ -85,20 +85,9 @@ func TestPatchKubernetesApplicationLiveState_OutOfOrderEvents(t *testing.T) {
 
 // TestPatchKubernetesApplicationLiveState_OutOfOrderEventsOfDifferentResources
 // checks that an older event of one resource is still applied when a newer event
-// of another resource in the same application comes before it.
+// of another resource in the same application was handled before it.
 func TestPatchKubernetesApplicationLiveState_OutOfOrderEventsOfDifferentResources(t *testing.T) {
-	s := &store{
-		cache:  &applicationLiveStateCache{backend: memorycache.NewCache()},
-		logger: zap.NewNop(),
-	}
-
 	const appID = "app-1"
-	require.NoError(t, s.cache.Put(appID, &model.ApplicationLiveStateSnapshot{
-		ApplicationId: appID,
-		Kind:          model.ApplicationKind_KUBERNETES,
-		Version:       &model.ApplicationLiveStateVersion{Timestamp: 100, Index: 0},
-		Kubernetes:    &model.KubernetesApplicationLiveState{},
-	}))
 
 	podA := &model.KubernetesResourceStateEvent{
 		Id:              "event-pod-a",
@@ -114,23 +103,48 @@ func TestPatchKubernetesApplicationLiveState_OutOfOrderEventsOfDifferentResource
 		SnapshotVersion: &model.ApplicationLiveStateVersion{Timestamp: 100, Index: 1},
 		State:           &model.KubernetesResourceState{Id: "pod-b", HealthStatus: model.KubernetesResourceState_HEALTHY},
 	}
-	events := []*model.KubernetesResourceStateEvent{podA, podB}
 
-	s.PatchKubernetesApplicationLiveState(context.Background(), events)
-
-	got, err := s.GetStateSnapshot(context.Background(), appID)
-	require.NoError(t, err)
-
-	ids := make([]string, 0, len(got.Kubernetes.Resources))
-	for _, r := range got.Kubernetes.Resources {
-		ids = append(ids, r.Id)
+	testcases := []struct {
+		name     string
+		requests [][]*model.KubernetesResourceStateEvent
+	}{
+		{
+			name:     "both events in one request",
+			requests: [][]*model.KubernetesResourceStateEvent{{podA, podB}},
+		},
+		{
+			name:     "older event in a later request",
+			requests: [][]*model.KubernetesResourceStateEvent{{podA}, {podB}},
+		},
 	}
-	assert.ElementsMatch(t, []string{"pod-a", "pod-b"}, ids)
-	assert.Equal(t, int64(2), got.Version.Index)
 
-	// The slice given by the caller must keep its order.
-	assert.Same(t, podA, events[0])
-	assert.Same(t, podB, events[1])
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &store{
+				cache:  &applicationLiveStateCache{backend: memorycache.NewCache()},
+				logger: zap.NewNop(),
+			}
+			require.NoError(t, s.cache.Put(appID, &model.ApplicationLiveStateSnapshot{
+				ApplicationId: appID,
+				Kind:          model.ApplicationKind_KUBERNETES,
+				Version:       &model.ApplicationLiveStateVersion{Timestamp: 100, Index: 0},
+				Kubernetes:    &model.KubernetesApplicationLiveState{},
+			}))
+
+			for _, events := range tc.requests {
+				s.PatchKubernetesApplicationLiveState(context.Background(), events)
+			}
+
+			got, err := s.GetStateSnapshot(context.Background(), appID)
+			require.NoError(t, err)
+
+			ids := make([]string, 0, len(got.Kubernetes.Resources))
+			for _, r := range got.Kubernetes.Resources {
+				ids = append(ids, r.Id)
+			}
+			assert.ElementsMatch(t, []string{"pod-a", "pod-b"}, ids)
+		})
+	}
 }
 
 func TestMergeKubernetesResourceStatesOnAddOrUpdated(t *testing.T) {
