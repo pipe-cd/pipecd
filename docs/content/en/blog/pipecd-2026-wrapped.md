@@ -75,7 +75,7 @@ We merged 97 docs pull requests this year. The main ones:
 
 ## LFX Mentorship
 
-PipeCD joined all three terms of the [LFX Mentorship program](https://mentorship.lfx.linuxfoundation.org/) in 2026, with five projects. The mentors were [Shinnosuke Sawada-Dazai](https://github.com/Warashi), [Tran Cong Khanh](https://github.com/khanhtc1202) and [Eeshaan Sawant](https://github.com/eeshaanSA).
+PipeCD joined all three terms of the [LFX Mentorship program](https://mentorship.lfx.linuxfoundation.org/) in 2026, with five projects. The mentors were [Shinnosuke Sawada-Dazai](https://github.com/Warashi), [Tran Cong Khanh](https://github.com/khanhtc1202), [Eeshaan Sawant](https://github.com/eeshaanSA), [Mohammed Firdous Araoye](https://github.com/mohammedfirdouss) and [Yash Israni](https://github.com/yashisrani).
 
 | Term | Project | Mentee |
 |---|---|---|
