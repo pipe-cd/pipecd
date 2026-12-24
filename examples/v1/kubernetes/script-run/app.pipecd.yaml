@@ -1,0 +1,40 @@
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: script-run
+  labels:
+    env: example
+    team: product
+  pipeline:
+    stages:
+      - name: K8S_CANARY_ROLLOUT
+        with:
+          replicas: 10%
+      - name: WAIT
+        with:
+          duration: 10s
+      # Run an arbitrary shell script as a pipeline stage. If onRollback is
+      # set, PipeCD also registers a SCRIPT_RUN_ROLLBACK stage that runs when
+      # the deployment is rolled back.
+      - name: SCRIPT_RUN
+        with:
+          env:
+            MSG: "execute script1"
+            R_MSG: "rollback script1"
+          run: |
+            echo $MSG
+            sleep 10
+          onRollback: |
+            echo $R_MSG
+            sleep 10
+      - name: K8S_PRIMARY_ROLLOUT
+      - name: K8S_CANARY_CLEAN
+  plugins:
+    kubernetes:
+      input:
+        manifests:
+          - deployment.yaml
+          - service.yaml
+  description: |
+    This app demonstrates how to run an arbitrary script as a SCRIPT_RUN stage in a Kubernetes deployment pipeline.
+    References: [scriptrun plugin](https://pipecd.dev/docs-v1.0.x/plugins/official/script-run/), [adding a new app](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/adding-an-application/), [app configuration](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/configuration-reference/)
