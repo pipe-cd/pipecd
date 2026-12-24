@@ -15,8 +15,8 @@
 package customsync
 
 import (
+	"context"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -54,7 +54,10 @@ func Register(r registerer) {
 // Execute exec the user-defined scripts in timeout duration.
 func (e *deployExecutor) Execute(sig executor.StopSignal) model.StageStatus {
 	var originalStatus = e.Stage.Status
-	ctx := sig.Context()
+	ctx, cancel := context.WithCancel(sig.Context())
+	done := make(chan struct{})
+	defer cancel()
+
 	ds, err := e.TargetDSP.Get(ctx, e.LogPersister)
 	if err != nil {
 		e.LogPersister.Errorf("Failed to prepare target deploy source data (%v)", err)
@@ -67,7 +70,15 @@ func (e *deployExecutor) Execute(sig executor.StopSignal) model.StageStatus {
 
 	c := make(chan model.StageStatus, 1)
 	go func() {
-		c <- e.executeCommand()
+		defer close(done)
+		c <- e.executeCommand(ctx)
+	}()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(executor.ScriptStopTimeout):
+		}
 	}()
 
 	timer := time.NewTimer(timeout)
@@ -76,7 +87,7 @@ func (e *deployExecutor) Execute(sig executor.StopSignal) model.StageStatus {
 	for {
 		select {
 		case result := <-c:
-			return result
+			return executor.DetermineStageStatus(sig.Signal(), originalStatus, result)
 		case <-timer.C:
 			e.LogPersister.Errorf("Canceled because of timeout")
 			return model.StageStatus_STAGE_FAILURE
@@ -94,7 +105,7 @@ func (e *deployExecutor) Execute(sig executor.StopSignal) model.StageStatus {
 	}
 }
 
-func (e *deployExecutor) executeCommand() model.StageStatus {
+func (e *deployExecutor) executeCommand(ctx context.Context) model.StageStatus {
 	opts := e.StageConfig.CustomSyncOptions
 
 	e.LogPersister.Infof("Running commands...")
@@ -109,12 +120,15 @@ func (e *deployExecutor) executeCommand() model.StageStatus {
 		envs = append(envs, key+"="+value)
 	}
 
-	cmd := exec.Command("/bin/sh", "-l", "-c", opts.Run)
+	cmd := executor.NewScriptCommand(ctx, opts.Run, e.LogPersister)
 	cmd.Dir = e.appDir
 	cmd.Env = append(os.Environ(), envs...)
 	cmd.Stdout = e.LogPersister
 	cmd.Stderr = e.LogPersister
-	if err := cmd.Run(); err != nil {
+	if err := executor.RunScript(cmd, e.LogPersister); err != nil {
+		if executor.ScriptLeftProcessHoldingOutput(err) {
+			e.LogPersister.Error("The script exited but a process it started was still holding its output")
+		}
 		return model.StageStatus_STAGE_FAILURE
 	}
 	return model.StageStatus_STAGE_SUCCESS
