@@ -27,11 +27,12 @@ const isDisplayLiveState = (app: Application.AsObject | undefined): boolean => {
 export interface ApplicationStateViewProps {
   app?: Application.AsObject;
   hasError: boolean;
-  liveState?: ApplicationLiveState;
+  liveState?: ApplicationLiveState | null;
   refetchLiveState?: () => void;
 }
 
 const ERROR_MESSAGE = "It was unable to fetch the latest state of application.";
+const NOT_AVAILABLE_YET_MESSAGE = "Live state is not available yet.";
 const COMING_SOON_MESSAGE =
   "Live state for this kind of application is not yet available.";
 const FEATURE_STATUS_INTRO = "PipeCD feature status";
@@ -84,6 +85,22 @@ export const ApplicationStateView: FC<ApplicationStateViewProps> = memo(
           >
             {UI_TEXT_REFRESH}
           </Button>
+        </Box>
+      );
+    }
+
+    if (liveState === null && isDisplayLiveState(app)) {
+      return (
+        <Box
+          sx={{
+            flexDirection: "column",
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Typography variant="body1">{NOT_AVAILABLE_YET_MESSAGE}</Typography>
         </Box>
       );
     }
