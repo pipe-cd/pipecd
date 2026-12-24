@@ -1,0 +1,38 @@
+package deployment
+
+import (
+	"context"
+
+	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+	"go.uber.org/zap"
+
+	"{{.Module}}/config"
+)
+
+// {{.Method}} executes the {{.Name}} stage.
+func (p *Plugin) {{.Method}}(ctx context.Context, dts []*sdk.DeployTarget[config.DeployTargetConfig], input *sdk.ExecuteStageInput[config.ApplicationConfigSpec]) sdk.StageStatus {
+	slp, err := input.Client.StageLogPersister()
+	if err != nil {
+		input.Logger.Error("No stage log persister available", zap.Error(err))
+		return sdk.StageStatusFailure
+	}
+	slp.Infof("Start executing the %s stage", {{.ConstName}})
+
+{{- if .IsRollback}}
+
+	// TODO: roll back the deploy targets in dts to
+	// input.Request.RunningDeploymentSource, the source that ran before this
+	// deployment. Everything written to slp shows up in the stage log in the UI.
+	// Stop when ctx is done: piped cancels it when the deployment is cancelled or
+	// times out.
+{{- else}}
+
+	// TODO: deploy input.Request.TargetDeploymentSource to the deploy targets in
+	// dts. input.Request.StageConfig holds the "with" block of the stage as JSON.
+	// Everything written to slp shows up in the stage log in the UI. Stop when ctx
+	// is done: piped cancels it when the deployment is cancelled or times out.
+{{- end}}
+
+	slp.Success("The stage finished successfully")
+	return sdk.StageStatusSuccess
+}

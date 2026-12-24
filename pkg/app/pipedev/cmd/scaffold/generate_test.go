@@ -32,13 +32,14 @@ func TestNewPlugin(t *testing.T) {
 	const module = "example.com/my-plugin"
 
 	tests := []struct {
-		name       string
-		kind       string // stage if empty
-		plugin     string
-		module     string
-		stages     []string
-		wantStages []stage
-		wantErr    string
+		name         string
+		kind         string // stage if empty
+		plugin       string
+		module       string
+		stages       []string
+		wantStages   []stage
+		wantRollback *stage
+		wantErr      string
 	}{
 		{
 			name:       "the default stage is named after the plugin",
@@ -55,6 +56,14 @@ func TestNewPlugin(t *testing.T) {
 				{Name: "RUN_TEST", ConstName: "stageRunTest", Method: "executeRunTest", File: "run_test_stage.go"},
 				{Name: "CHECK2", ConstName: "stageCheck2", Method: "executeCheck2", File: "check2_stage.go"},
 			},
+		},
+		{
+			name:         "a deployment plugin gets a sync stage and a rollback stage",
+			kind:         kindDeployment,
+			plugin:       "my-plugin",
+			module:       module,
+			wantStages:   []stage{{Name: "MY_PLUGIN_SYNC", ConstName: "stageMyPluginSync", Method: "executeMyPluginSync", File: "my_plugin_sync_stage.go"}},
+			wantRollback: &stage{Name: "MY_PLUGIN_ROLLBACK", ConstName: "stageMyPluginRollback", Method: "executeMyPluginRollback", File: "my_plugin_rollback_stage.go"},
 		},
 		{
 			name:    "kind is unknown",
@@ -122,6 +131,14 @@ func TestNewPlugin(t *testing.T) {
 			stages:  []string{"A1", "A_1"},
 			wantErr: `stages "A1" and "A_1" would generate the same Go identifier`,
 		},
+		{
+			name:    "a stage is named like the rollback stage",
+			kind:    kindDeployment,
+			plugin:  "my-plugin",
+			module:  module,
+			stages:  []string{"MY_PLUGIN_ROLLBACK"},
+			wantErr: `stage "MY_PLUGIN_ROLLBACK" clashes with the rollback stage "MY_PLUGIN_ROLLBACK"`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,6 +151,7 @@ func TestNewPlugin(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantStages, p.Stages)
+			assert.Equal(t, tc.wantRollback, p.Rollback)
 		})
 	}
 }
@@ -158,6 +176,40 @@ func TestGenerate(t *testing.T) {
 	readme := string(files["README.md"])
 	assert.Contains(t, readme, `- name: "my-plugin"`)
 	assert.Contains(t, readme, `- name: "MY_PREPARE"`)
+}
+
+func TestGenerateDeployment(t *testing.T) {
+	t.Parallel()
+
+	files := generateFiles(t, kindDeployment, "MY_PREPARE", "MY_APPLY")
+
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	assert.ElementsMatch(t, []string{
+		"go.mod",
+		"main.go",
+		"README.md",
+		"config/config.go",
+		"deployment/plugin.go",
+		"deployment/pipeline.go",
+		"deployment/pipeline_test.go",
+		"deployment/my_prepare_stage.go",
+		"deployment/my_apply_stage.go",
+		"deployment/my_plugin_rollback_stage.go",
+	}, paths)
+
+	plugin := string(files["deployment/plugin.go"])
+	assert.Contains(t, plugin, "return []string{\n\t\tstageMyPrepare,\n\t\tstageMyApply,\n\t\tstageMyPluginRollback,\n\t}")
+	assert.Contains(t, plugin, "case stageMyPluginRollback:\n\t\treturn &sdk.ExecuteStageResponse{\n\t\t\tStatus: p.executeMyPluginRollback(ctx, dts, input),")
+
+	// A quick sync runs the first stage.
+	assert.Contains(t, string(files["deployment/pipeline.go"]), "Name:               stageMyPrepare,")
+	assert.Contains(t, string(files["deployment/my_plugin_rollback_stage.go"]), "RunningDeploymentSource")
+	assert.Contains(t, string(files["deployment/my_apply_stage.go"]), "TargetDeploymentSource")
+	assert.Contains(t, string(files["main.go"]), `"example.com/my-plugin/deployment"`)
+	assert.Contains(t, string(files["README.md"]), `"my-plugin": {}`)
 }
 
 func TestWrite(t *testing.T) {
@@ -237,6 +289,9 @@ func TestGeneratedPluginBuilds(t *testing.T) {
 		{name: "default stage", kind: kindStage},
 		{name: "stages named like files that Go treats specially", kind: kindStage, stages: []string{"RUN_TEST", "RUN_LINUX_ARM64", "PLUGIN", "MAIN"}, sdk: inTreeSDK},
 		{name: "in-tree SDK", kind: kindStage, sdk: inTreeSDK},
+		{name: "deployment plugin", kind: kindDeployment},
+		{name: "deployment plugin with stages named like its files", kind: kindDeployment, stages: []string{"PIPELINE", "PIPELINE_TEST", "PLUGIN", "RUN_TEST"}, sdk: inTreeSDK},
+		{name: "deployment plugin with the in-tree SDK", kind: kindDeployment, sdk: inTreeSDK},
 	}
 	// Not parallel, so that they share the build cache.
 	for _, tc := range tests {
