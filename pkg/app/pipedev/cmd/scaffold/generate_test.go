@@ -15,6 +15,7 @@
 package scaffold
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,7 @@ func TestNewPlugin(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		kind       string // stage if empty
 		plugin     string
 		module     string
 		stages     []string
@@ -53,6 +55,13 @@ func TestNewPlugin(t *testing.T) {
 				{Name: "RUN_TEST", ConstName: "stageRunTest", Method: "executeRunTest", File: "run_test_stage.go"},
 				{Name: "CHECK2", ConstName: "stageCheck2", Method: "executeCheck2", File: "check2_stage.go"},
 			},
+		},
+		{
+			name:    "kind is unknown",
+			kind:    "livestate",
+			plugin:  "my-plugin",
+			module:  module,
+			wantErr: `invalid kind "livestate"`,
 		},
 		{
 			name:    "plugin name has a path separator",
@@ -118,7 +127,7 @@ func TestNewPlugin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			p, err := newPlugin(tc.plugin, tc.module, tc.stages)
+			p, err := newPlugin(cmp.Or(tc.kind, kindStage), tc.plugin, tc.module, tc.stages)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
@@ -132,7 +141,7 @@ func TestNewPlugin(t *testing.T) {
 func TestGenerate(t *testing.T) {
 	t.Parallel()
 
-	files := generateFiles(t, "MY_PREPARE", "MY_CHECK")
+	files := generateFiles(t, kindStage, "MY_PREPARE", "MY_CHECK")
 
 	assert.Len(t, files, 7)
 	assert.Contains(t, string(files["go.mod"]), "module example.com/my-plugin\n")
@@ -154,7 +163,10 @@ func TestGenerate(t *testing.T) {
 func TestWrite(t *testing.T) {
 	t.Parallel()
 
-	files := map[string][]byte{"go.mod": []byte("module example.com/my-plugin\n")}
+	files := map[string][]byte{
+		"go.mod":           []byte("module example.com/my-plugin\n"),
+		"config/config.go": []byte("package config\n"),
+	}
 
 	tests := []struct {
 		name     string
@@ -186,9 +198,11 @@ func TestWrite(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			got, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-			require.NoError(t, err)
-			assert.Equal(t, files["go.mod"], got)
+			for name, want := range files {
+				got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+				require.NoError(t, err)
+				assert.Equal(t, want, got)
+			}
 		})
 	}
 }
@@ -200,9 +214,9 @@ func TestGoModMatchesTheWaitPlugin(t *testing.T) {
 	wait, err := os.ReadFile("../../../pipedv1/plugin/wait/go.mod")
 	require.NoError(t, err)
 
-	_, versions, _ := strings.Cut(string(generateFiles(t)["go.mod"]), "\n\n")
+	_, versions, _ := strings.Cut(string(generateFiles(t, kindStage)["go.mod"]), "\n\n")
 	for _, line := range strings.Split(strings.TrimSpace(versions), "\n") {
-		assert.Contains(t, string(wait), strings.TrimPrefix(line, "require ")+"\n", "update templates/stage/go.mod.tmpl")
+		assert.Contains(t, string(wait), strings.TrimPrefix(line, "require ")+"\n", "update templates/go.mod.tmpl")
 	}
 }
 
@@ -216,12 +230,13 @@ func TestGeneratedPluginBuilds(t *testing.T) {
 
 	tests := []struct {
 		name   string
+		kind   string
 		stages []string
 		sdk    string
 	}{
-		{name: "default stage"},
-		{name: "stages named like files that Go treats specially", stages: []string{"RUN_TEST", "RUN_LINUX_ARM64", "PLUGIN", "MAIN"}, sdk: inTreeSDK},
-		{name: "in-tree SDK", sdk: inTreeSDK},
+		{name: "default stage", kind: kindStage},
+		{name: "stages named like files that Go treats specially", kind: kindStage, stages: []string{"RUN_TEST", "RUN_LINUX_ARM64", "PLUGIN", "MAIN"}, sdk: inTreeSDK},
+		{name: "in-tree SDK", kind: kindStage, sdk: inTreeSDK},
 	}
 	// Not parallel, so that they share the build cache.
 	for _, tc := range tests {
@@ -230,7 +245,7 @@ func TestGeneratedPluginBuilds(t *testing.T) {
 				t.Skip("skipping published SDK build in -short mode")
 			}
 			dir := t.TempDir()
-			require.NoError(t, write(dir, generateFiles(t, tc.stages...)))
+			require.NoError(t, write(dir, generateFiles(t, tc.kind, tc.stages...)))
 
 			run := func(args ...string) {
 				cmd := exec.Command("go", args...)
@@ -248,10 +263,10 @@ func TestGeneratedPluginBuilds(t *testing.T) {
 	}
 }
 
-func generateFiles(t *testing.T, stages ...string) map[string][]byte {
+func generateFiles(t *testing.T, kind string, stages ...string) map[string][]byte {
 	t.Helper()
 
-	p, err := newPlugin("my-plugin", "example.com/my-plugin", stages)
+	p, err := newPlugin(kind, "my-plugin", "example.com/my-plugin", stages)
 	require.NoError(t, err)
 	files, err := p.generate()
 	require.NoError(t, err)

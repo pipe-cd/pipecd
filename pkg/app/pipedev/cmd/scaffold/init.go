@@ -61,7 +61,7 @@ func NewCommand() *cobra.Command {
 }
 
 func (i *initCommand) run(ctx context.Context, input cli.Input) error {
-	p, err := newPlugin(i.name, i.module, i.stages)
+	p, err := newPlugin(kindStage, i.name, i.module, i.stages)
 	if err != nil {
 		return err
 	}
