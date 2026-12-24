@@ -12,7 +12,7 @@ description: >
 Component Architecture
 </p>
 
-### Control Plane
+## Control Plane
 
 ![Control Plane Architecture Overview](/images/control-plane-components.png)
 <p style="text-align: center;"
@@ -26,11 +26,11 @@ The Control Plane remains the backbone of the system but is now fully plugin-awa
 
 For more detailed information about Control Plane architecture and components, see [Architecture overview of Control Plane](../user-guide/managing-controlplane/architecture-overview/).
 
-### piped
+## piped
 
 `piped` is a binary, agent component responsible for executing deployments in PipeCD. `piped` now adopts **plugin-based** **architecture**, transforming from a single-purpose executor into a lightweight runtime capable of running any deployment logic defined by plugins. The `piped` component is designed to be stateless.
 
-### Plugins
+## Plugins
 
 ![PipeCD v1 Plugin Architecture](/images/pipecdv1-architecture.png)
 <p style="text-align: center;"
@@ -47,7 +47,7 @@ In this architecture, plugins are the actors who execute deployments on behalf o
 >**Note:**  
 >Check out the [PipeCD Community Plugins repository](https://github.com/pipe-cd/community-plugins) to browse available plugins and learn how to create your own.
 
-### Project
+## Project
 
 A Project is a logical group of applications managed together by a team of users.
 Each project can connect to multiple `piped` instances running across different environments or clouds.
@@ -58,30 +58,30 @@ Projects use role-based access control (RBAC) to manage permissions:
 - Editor – includes Viewer permissions and can perform actions that modify state, such as triggering or cancelling deployments.
 - Admin – includes Editor permissions and can manage project settings, members, and associated `piped` instances.
 
-### Application
+## Application
 
 An Application represents a collection of declarative resources and configurations that represent a deployable unit managed by PipeCD.
 
 Applications are no longer tied to a specific platform or technology such as Kubernetes, Terraform, or ECS.
 Instead, they are platform-agnostic objects whose deployment behavior is determined dynamically through **[Plugins](#plugins).**
 
-### Application Configuration
+## Application Configuration
 
 A declarative YAML file that defines how an application is managed by PipeCD.
 It specifies metadata, labels, and the deployment logic that `piped` executes through plugins.
 Each application has one configuration file stored in its Git directory, typically named app.pipecd.yaml.
 
-### Application Directory
+## Application Directory
 
 A directory in the Git repository that contains the application’s configuration file and related manifests.
 This directory represents the source of truth for the application’s desired state.
 
-### Deployment
+## Deployment
 
 A Deployment is the process of bringing an application’s live state in line with its desired state defined in Git.
 When a deployment completes successfully, the running environment matches the configuration from the target Git commit.
 
-### Sync Strategy
+## Sync Strategy
 
 PipeCD provides 3 different ways to keep your application’s live state consistent with its desired state stored in Git.
 Depending on your deployment workflow, you can choose from one of the following sync strategies:
