@@ -1,4 +1,4 @@
-FROM alpine:3.24.3
+FROM alpine:3.25.0
 
 ARG PIPED_USER=piped
 ARG PIPED_USER_GROUP=piped

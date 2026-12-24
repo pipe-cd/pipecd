@@ -417,7 +417,7 @@ func determinePodHealth(obj *unstructured.Unstructured) (status model.Kubernetes
 }
 
 func determineIngressHealth(obj *unstructured.Unstructured) (status model.KubernetesResourceState_HealthStatus, desc string) {
-	check := func(ingressList []corev1.LoadBalancerIngress) {
+	check := func(ingressList []networkingv1.IngressLoadBalancerIngress) {
 		if len(ingressList) == 0 {
 			status = model.KubernetesResourceState_OTHER
 			desc = "Ingress points for the load-balancer are in progress"

@@ -1,0 +1,6 @@
+replicaCount: 2
+
+fullnameOverride: helm-remote-chart
+
+service:
+  port: 9085
