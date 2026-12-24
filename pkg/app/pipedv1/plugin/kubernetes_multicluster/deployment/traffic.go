@@ -528,10 +528,11 @@ func generateVirtualServiceManifest(m provider.Manifest, host string, editableRo
 
 // newVariantRoute returns the destination that sends the given weight to the given variant.
 // The port and the headers are kept from the destination of that variant in the manifest,
-// or from the one of the primary variant if the manifest does not have it.
+// or from the one of the primary variant if the manifest does not have it. A destination
+// without a subset counts as the one of the primary variant if no other does.
 func newVariantRoute(currentRoutes []*istiov1.HTTPRouteDestination, variantLabel kubeconfig.KubernetesVariantLabel, variant string, weight int32) *istiov1.HTTPRouteDestination {
 	base := currentRoutes[0]
-	for _, subset := range []string{variant, variantLabel.PrimaryValue} {
+	for _, subset := range []string{variant, variantLabel.PrimaryValue, ""} {
 		i := slices.IndexFunc(currentRoutes, func(r *istiov1.HTTPRouteDestination) bool {
 			return r.Destination.Subset == subset
 		})

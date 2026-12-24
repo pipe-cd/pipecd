@@ -2027,6 +2027,30 @@ spec:
 `,
 		},
 		{
+			name: "a destination without a subset is the primary one, wherever it is",
+			http: `
+  - route:
+    - destination: {host: web, subset: canary, port: {number: 9090}}
+      headers: {response: {set: {x-variant: canary}}}
+      weight: 0
+    - destination: {host: web, port: {number: 8080}}
+      weight: 100
+`,
+			host:            "web",
+			canaryPercent:   20,
+			baselinePercent: 10,
+			want: `
+  - route:
+    - destination: {host: web, subset: primary, port: {number: 8080}}
+      weight: 70
+    - destination: {host: web, subset: canary, port: {number: 9090}}
+      headers: {response: {set: {x-variant: canary}}}
+      weight: 20
+    - destination: {host: web, subset: baseline, port: {number: 8080}}
+      weight: 10
+`,
+		},
+		{
 			name: "port is kept when the manifest has no subset",
 			http: `
   - route:
