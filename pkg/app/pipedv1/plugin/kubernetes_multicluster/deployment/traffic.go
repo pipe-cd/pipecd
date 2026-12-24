@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"golang.org/x/sync/errgroup"
 	istiov1 "istio.io/api/networking/v1"
@@ -462,6 +463,7 @@ func generateVirtualServiceManifest(m provider.Manifest, host string, editableRo
 		editableMap[r] = struct{}{}
 	}
 
+	updated := false
 	for _, http := range vs.Spec.Http {
 		if len(editableMap) > 0 {
 			if _, ok := editableMap[http.Name]; !ok {
@@ -470,16 +472,25 @@ func generateVirtualServiceManifest(m provider.Manifest, host string, editableRo
 			}
 		}
 
-		// Calculate the weight of routes pointing to other hosts (not this service).
+		// Separate the destinations of this service from those of other hosts.
 		var (
+			currentRoutes   = make([]*istiov1.HTTPRouteDestination, 0, len(http.Route))
 			otherHostWeight int32
 			otherHostRoutes = make([]*istiov1.HTTPRouteDestination, 0)
 		)
 		for _, r := range http.Route {
-			if r.Destination != nil && r.Destination.Host != host {
-				otherHostWeight += r.Weight
-				otherHostRoutes = append(otherHostRoutes, r)
+			if r.Destination != nil && r.Destination.Host == host {
+				currentRoutes = append(currentRoutes, r)
+				continue
 			}
+			otherHostWeight += r.Weight
+			otherHostRoutes = append(otherHostRoutes, r)
+		}
+
+		// A redirect or a route to another service carries no traffic of this service, so there is nothing to split.
+		if len(currentRoutes) == 0 {
+			lp.Infof("Skipping route %q (it does not send traffic to host %q)", http.Name, host)
+			continue
 		}
 
 		// Calculate variant weights, preserving any weight reserved for other hosts.
@@ -491,38 +502,52 @@ func generateVirtualServiceManifest(m provider.Manifest, host string, editableRo
 			routes         = make([]*istiov1.HTTPRouteDestination, 0, len(otherHostRoutes)+3)
 		)
 
-		routes = append(routes, &istiov1.HTTPRouteDestination{
-			Destination: &istiov1.Destination{
-				Host:   host,
-				Subset: variantLabel.PrimaryValue,
-			},
-			Weight: primaryWeight,
-		})
+		routes = append(routes, newVariantRoute(currentRoutes, variantLabel, variantLabel.PrimaryValue, primaryWeight))
 
 		if canaryWeight > 0 {
-			routes = append(routes, &istiov1.HTTPRouteDestination{
-				Destination: &istiov1.Destination{
-					Host:   host,
-					Subset: variantLabel.CanaryValue,
-				},
-				Weight: canaryWeight,
-			})
+			routes = append(routes, newVariantRoute(currentRoutes, variantLabel, variantLabel.CanaryValue, canaryWeight))
 		}
 
 		if baselineWeight > 0 {
-			routes = append(routes, &istiov1.HTTPRouteDestination{
-				Destination: &istiov1.Destination{
-					Host:   host,
-					Subset: variantLabel.BaselineValue,
-				},
-				Weight: baselineWeight,
-			})
+			routes = append(routes, newVariantRoute(currentRoutes, variantLabel, variantLabel.BaselineValue, baselineWeight))
 		}
 
 		routes = append(routes, otherHostRoutes...)
 		http.Route = routes
+		updated = true
 		lp.Infof("Updated route %q: primary=%d%%, canary=%d%%, baseline=%d%%", http.Name, primaryWeight, canaryWeight, baselineWeight)
 	}
 
+	// Without this check the stage would succeed although the traffic did not move.
+	if !updated {
+		return provider.Manifest{}, fmt.Errorf("no editable HTTP route sends traffic to host %q, check trafficRouting.istio.host and trafficRouting.istio.editableRoutes", host)
+	}
+
 	return vs.toManifest()
+}
+
+// newVariantRoute returns the destination that sends the given weight to the given variant.
+// The port and the headers are kept from the destination of that variant in the manifest,
+// or from the one of the primary variant if the manifest does not have it.
+func newVariantRoute(currentRoutes []*istiov1.HTTPRouteDestination, variantLabel kubeconfig.KubernetesVariantLabel, variant string, weight int32) *istiov1.HTTPRouteDestination {
+	base := currentRoutes[0]
+	for _, subset := range []string{variant, variantLabel.PrimaryValue} {
+		i := slices.IndexFunc(currentRoutes, func(r *istiov1.HTTPRouteDestination) bool {
+			return r.Destination.Subset == subset
+		})
+		if i >= 0 {
+			base = currentRoutes[i]
+			break
+		}
+	}
+
+	return &istiov1.HTTPRouteDestination{
+		Destination: &istiov1.Destination{
+			Host:   base.Destination.Host,
+			Subset: variant,
+			Port:   base.Destination.Port,
+		},
+		Weight:  weight,
+		Headers: base.Headers,
+	}
 }
