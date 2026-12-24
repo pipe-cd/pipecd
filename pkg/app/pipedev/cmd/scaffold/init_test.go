@@ -42,6 +42,16 @@ func TestInit(t *testing.T) {
 			wantFiles: []string{"out/go.mod", "out/my_prepare_stage.go", "out/my_check_stage.go"},
 		},
 		{
+			name:      "deployment plugin",
+			args:      []string{"--kind", "deployment", "--name", "my-plugin", "--module", "example.com/my-plugin"},
+			wantFiles: []string{"my-plugin/config/config.go", "my-plugin/deployment/plugin.go", "my-plugin/deployment/my_plugin_sync_stage.go", "my-plugin/deployment/my_plugin_rollback_stage.go"},
+		},
+		{
+			name:    "invalid kind",
+			args:    []string{"--kind", "Deployment", "--name", "my-plugin", "--module", "example.com/my-plugin"},
+			wantErr: `invalid kind "Deployment"`,
+		},
+		{
 			name:    "stages are separated by a space",
 			args:    []string{"--name", "my-plugin", "--module", "example.com/my-plugin", "--stages", "MY_PREPARE", "MY_CHECK"},
 			wantErr: "unexpected arguments [MY_CHECK] (hint: separate --stages with commas",
