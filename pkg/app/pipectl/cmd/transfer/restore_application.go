@@ -172,6 +172,7 @@ func restoreApplications(ctx context.Context, cli apiservice.Client, application
 		}
 
 		// Restore the plugin deploy targets, which AddApplication does not accept.
+		var deployTargetsErr error
 		if len(app.DeployTargetsByPlugin) > 0 {
 			if _, err := cli.UpdateApplicationDeployTargets(ctx, &apiservice.UpdateApplicationDeployTargetsRequest{
 				ApplicationId:         resp.ApplicationId,
@@ -183,12 +184,13 @@ func restoreApplications(ctx context.Context, cli apiservice.Client, application
 					zap.String("new-id", resp.ApplicationId),
 					zap.Error(err),
 				)
-				failed++
-				continue
+				deployTargetsErr = err
 			}
 		}
 
 		// Preserve disabled status — AddApplication always creates apps as enabled.
+		// The application is disabled even when restoring its deploy targets failed,
+		// so a backed-up disabled application is not left enabled on the target.
 		if app.Disabled {
 			if _, err := cli.DisableApplication(ctx, &apiservice.DisableApplicationRequest{
 				ApplicationId: resp.ApplicationId,
@@ -198,19 +200,24 @@ func restoreApplications(ctx context.Context, cli apiservice.Client, application
 					zap.String("new-id", resp.ApplicationId),
 					zap.Error(err),
 				)
-			} else {
+			} else if deployTargetsErr == nil {
 				logger.Info("Restored application (disabled)",
 					zap.String("name", app.Name),
 					zap.String("old-id", app.Id),
 					zap.String("new-id", resp.ApplicationId),
 				)
 			}
-		} else {
+		} else if deployTargetsErr == nil {
 			logger.Info("Restored application",
 				zap.String("name", app.Name),
 				zap.String("old-id", app.Id),
 				zap.String("new-id", resp.ApplicationId),
 			)
+		}
+
+		if deployTargetsErr != nil {
+			failed++
+			continue
 		}
 		restored++
 	}

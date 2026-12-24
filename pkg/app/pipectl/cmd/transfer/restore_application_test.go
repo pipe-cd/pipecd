@@ -176,4 +176,22 @@ func TestRestoreApplications(t *testing.T) {
 		assert.Equal(t, 0, restored)
 		assert.Equal(t, 1, failed)
 	})
+
+	t.Run("failed deploy targets update still disables a disabled application", func(t *testing.T) {
+		t.Parallel()
+		cli := &fakeAPIClient{deployErr: errors.New("boom")}
+		disabledApp := &model.Application{
+			Id:                    "old-app",
+			Name:                  "backend",
+			PipedId:               "old-piped",
+			Disabled:              true,
+			DeployTargetsByPlugin: map[string]*model.DeployTargets{"kubernetes": {DeployTargets: []string{"prod-cluster"}}},
+		}
+
+		restored, failed := restoreApplications(context.Background(), cli, []*model.Application{disabledApp}, pipedIDMap, zap.NewNop())
+
+		assert.Equal(t, 0, restored)
+		assert.Equal(t, 1, failed)
+		assert.Equal(t, []string{"new-1"}, cli.disabled)
+	})
 }
