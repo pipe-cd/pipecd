@@ -23,5 +23,5 @@ spec:
       terraformVersion: "1.5.7"
   description: |
     This app demonstrates a Terraform pipeline that runs terraform plan, waits for a manual approval on the web console, and then runs terraform apply.
-    This example is cloud-free (writes a local file) so it runs without provider credentials. It needs a terraform deploy target defined in the piped config.
+    This example is cloud-free (writes a local file) so it runs without provider credentials. It needs the terraform plugin (with a deploy target) and the waitapproval plugin defined in the piped config.
     References: [Terraform plugin](https://pipecd.dev/docs-v1.0.x/plugins/official/terraform/), [wait approval plugin](https://pipecd.dev/docs-v1.0.x/plugins/official/wait-approval/), [app configuration](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/configuration-reference/)
