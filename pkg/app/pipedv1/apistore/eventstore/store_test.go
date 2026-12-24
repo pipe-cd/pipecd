@@ -17,12 +17,12 @@ package eventstore
 import (
 	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/atomic"
 	"go.uber.org/zap/zaptest"
 	"google.golang.org/grpc"
 
@@ -271,7 +271,7 @@ func TestStore_Run(t *testing.T) {
 		s := &store{
 			apiClient: &fakeAPIClient{
 				listEventsFunc: func(_ context.Context, _ *pipedservice.ListEventsRequest, _ ...grpc.CallOption) (*pipedservice.ListEventsResponse, error) {
-					switch calls.Add(1) {
+					switch calls.Inc() {
 					case 1:
 						return &pipedservice.ListEventsResponse{
 							Events: []*model.Event{{Id: "e-1", EventKey: key, CreatedAt: 100}},
@@ -291,9 +291,28 @@ func TestStore_Run(t *testing.T) {
 		s.notHandledEvents.Store(make(map[string][]*model.Event))
 
 		ctx, cancel := context.WithCancel(context.Background())
-		errCh := make(chan error, 1)
+		done := make(chan struct{})
+		var runErr error
 		go func() {
-			errCh <- s.Run(ctx)
+			defer close(done)
+			runErr = s.Run(ctx)
+		}()
+
+		waitForStop := func() bool {
+			select {
+			case <-done:
+				return true
+			case <-time.After(2 * time.Second):
+				return false
+			}
+		}
+
+		var waited bool
+		defer func() {
+			cancel()
+			if !waited && !waitForStop() {
+				t.Error("timed out waiting for event store Run to stop")
+			}
 		}()
 
 		require.Eventually(t, func() bool {
@@ -302,6 +321,8 @@ func TestStore_Run(t *testing.T) {
 		}, 2*time.Second, 10*time.Millisecond)
 
 		cancel()
-		require.NoError(t, <-errCh)
+		waited = true
+		require.True(t, waitForStop(), "timed out waiting for event store Run to stop")
+		require.NoError(t, runErr)
 	})
 }
