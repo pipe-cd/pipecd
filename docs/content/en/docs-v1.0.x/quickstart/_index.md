@@ -21,16 +21,16 @@ In this quickstart, you'll install both components on a Kubernetes cluster and d
 
 ---
 
-### Prerequisites
+## Prerequisites
 
-- A running Kubernetes cluster.
+- A running Kubernetes cluster, such as [kind](https://kind.sigs.k8s.io/docs/user/quick-start/).
 - [`kubectl`](https://kubernetes.io/docs/tasks/tools/install-kubectl/) installed and configured to connect to your cluster.
 
 ---
 
-### 1. Installation
+## 1. Installation
 
-#### 1.1. Installing PipeCD Control Plane
+### 1.1. Installing PipeCD Control Plane
 
 ```bash
 kubectl create namespace pipecd
@@ -60,7 +60,7 @@ And you will access the main page of PipeCD Control Plane console, which looks l
 
 For more about PipeCD Control Plane management, please check [Managing Control Plane](../user-guide/managing-controlplane/).
 
-#### 1.2. Installing piped
+### 1.2. Installing piped
 
 Next, in order to perform CD tasks, you need to install a `piped` agent to the cluster.
 
@@ -105,7 +105,7 @@ piped-8477b5d55d-74s5v            1/1     Running   0             97s
 
 ---
 
-### 2. Deploy a Kubernetes application with PipeCD
+## 2. Deploy a Kubernetes application with PipeCD
 
 The above is all that is necessary to set up your own PipeCD (both Control Plane and agent), let's use the installed one to deploy your first Kubernetes application with PipeCD.
 
@@ -113,10 +113,12 @@ Navigate to the `Applications` page, click on the `+ADD` button on the top left 
 
 Go to the `PIPED v1 ADD FROM SUGGESTIONS` tab, then select:
 
-- `piped` that you have just registered (e.g. `dev`)
+- `piped` that you have registered (e.g. `dev`)
 - The deployment target (e.g. `kubernetes`)
 
 You should see a lot of suggested applications. Select one of the listed applications and click the `SAVE` button to register.
+
+> **Note:** Both `v0/` and `v1/` example applications from `pipe-cd/examples` appear in the suggestions list with the same name. Make sure to select an application with a path starting with `v1/` (such as `v1/kubernetes/kustomize-local-base`), as `v0/` configs do not define `spec.plugins` or v1 pipeline stages and will fail to sync with `Unable to plan the deployment (no plugin specified)`.
 
 ![Adding the application](/images/quickstart-adding-application-from-suggestions-v1.png)
 
@@ -128,7 +130,7 @@ For more information on managing application deployment with PipeCD, see [Managi
 
 ---
 
-### 3. Cleanup
+## 3. Cleanup
 
 When you're finished experimenting with PipeCD quickstart mode, you can uninstall it using:
 
@@ -138,7 +140,7 @@ kubectl delete ns pipecd
 
 ---
 
-### What next?
+## What next?
 
 To prepare your PipeCD for a production environment, please visit the [Installation](../installation/) guidelines. For guidelines to use PipeCD to deploy your application in daily usage, please visit the [User guide](../user-guide/) docs.
 

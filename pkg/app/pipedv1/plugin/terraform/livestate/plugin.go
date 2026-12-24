@@ -41,6 +41,17 @@ func (p *Plugin) GetLivestate(ctx context.Context, _ *sdk.ConfigNone, dts []*sdk
 	}
 	dt := dts[0]
 
+	// Skip drift detection entirely when it is disabled for this deploy target,
+	// so that no terraform plan is run against it.
+	if dt.Config.DriftDetectionEnabled != nil && !*dt.Config.DriftDetectionEnabled {
+		return &sdk.GetLivestateResponse{
+			SyncState: sdk.ApplicationSyncState{
+				Status:      sdk.ApplicationSyncStateUnknown,
+				ShortReason: fmt.Sprintf("Drift detection is disabled for deploy target %s", dt.Name),
+			},
+		}, nil
+	}
+
 	cmd, err := provider.NewTerraformCommand(ctx, input.Client, input.Request.DeploymentSource, dt)
 	if err != nil {
 		input.Logger.Error("Failed to initialize Terraform command", zap.Error(err))
@@ -50,6 +61,7 @@ func (p *Plugin) GetLivestate(ctx context.Context, _ *sdk.ConfigNone, dts []*sdk
 	buf := &bytes.Buffer{}
 	planResult, err := cmd.Plan(ctx, buf)
 	if err != nil {
+		err = provider.NewCommandError("plan", err, buf.String())
 		input.Logger.Error("Failed to execute plan", zap.Error(err))
 		return nil, err
 	}

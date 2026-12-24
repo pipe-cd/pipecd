@@ -52,7 +52,7 @@ About [Asdf](https://asdf-vm.com/)
     asdf plugin add pipectl
     ```
 
-2. Install pipectl. Available versions are [here](https://github.com/pipe-cd/pipecd/releases).
+2. Install pipectl. Available versions are listed in [pipectl releases](https://github.com/pipe-cd/pipecd/releases).
     ```console
     asdf install pipectl {VERSION}
     ```
@@ -110,9 +110,9 @@ About [Homebrew](https://brew.sh/)
 ### Run in Docker container
 
 We are storing every version of docker image for pipectl on GitHub Container Registry.
-Available versions are [here](https://github.com/pipe-cd/pipecd/releases).
+Available versions are listed in [pipectl releases](https://github.com/pipe-cd/pipecd/releases).
 
-```
+```console
 docker run --rm ghcr.io/pipe-cd/pipectl:{VERSION} -h
 ```
 
@@ -121,7 +121,7 @@ docker run --rm ghcr.io/pipe-cd/pipectl:{VERSION} -h
 In order for pipectl to authenticate with PipeCD's Control Plane, it needs an API key, which can be created from `Settings/API Key` tab on the web UI.
 There are two kinds of key role: `READ_ONLY` and `READ_WRITE`. Depending on the command, it might require an appropriate role to execute.
 
-![](/images/settings-api-key.png)
+![Adding a new API key from the Settings tab](/images/settings-api-key.png)
 <p style="text-align: center;">
 Adding a new API key from Settings tab
 </p>
@@ -144,13 +144,16 @@ Usage:
 
 Available Commands:
   application  Manage application resources.
+  completion   Generate the autocompletion script for the specified shell
   deployment   Manage deployment resources.
   encrypt      Encrypt the plaintext entered in either stdin or the --input-file flag.
   event        Manage event resources.
   help         Help about any command
-  init         Generate an application config (app.pipecd.yaml) easily and interactively.
+  migrate      Do migration tasks.
   piped        Manage piped resources.
   plan-preview Show plan preview against the specified commit.
+  plugin       Do plugin tasks.
+  transfer     Transfer data between control planes.
   version      Print the information of current binary.
 
 Flags:
@@ -271,6 +274,17 @@ pipectl application disable \
     --app-id={APPLICATION_ID}
 ```
 
+### Enable an application
+
+Enable an application with given id:
+
+``` console
+pipectl application enable \
+    --address={CONTROL_PLANE_API_ADDRESS} \
+    --api-key={API_KEY} \
+    --app-id={APPLICATION_ID}
+```
+
 ### Deleting an application
 
 Delete an application with given id:
@@ -357,6 +371,6 @@ You can encrypt it the same way you do [from the web](../managing-application/se
 
 > **Note:** The docs for pipectl available command may be outdated. We suggest users use the `help` command for the updated usage while using pipectl.
 
-### You want more?
+### Request a new command
 
 We always want to add more needed commands into pipectl. Please let us know what command you want to add by creating issues in the [pipe-cd/pipecd](https://github.com/pipe-cd/pipecd/issues) repository. We also welcome your pull request to add the command.

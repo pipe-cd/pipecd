@@ -15,9 +15,16 @@
 package provider
 
 import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPlanHasChangeRegex(t *testing.T) {
@@ -195,6 +202,57 @@ Note: You didn't use the -out option to save this plan, so Terraform can't guara
 	}
 }
 
+func TestNewCommandError(t *testing.T) {
+	t.Parallel()
+
+	exitErr := errors.New("exit status 1")
+	tests := []struct {
+		name   string
+		output string
+		want   string
+	}{
+		{
+			name: "no output",
+			want: "failed to execute 'terraform plan' (exit status 1)",
+		},
+		{
+			name:   "colored error in a box",
+			output: "data.x.y: Reading...\n\x1b[31m╷\x1b[0m\x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m\x1b[1m\x1b[31mError: \x1b[0m\x1b[0m\x1b[1mInvalid reference\x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m  on main.tf line 2:\n\x1b[31m╵\x1b[0m\x1b[0m\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: Invalid reference\n\n  on main.tf line 2:",
+		},
+		{
+			name:   "error without a box",
+			output: "Refreshing state...\n\nError: Invalid reference\n\n  on main.tf line 2:\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: Invalid reference\n\n  on main.tf line 2:",
+		},
+		{
+			name:   "every error is kept",
+			output: "╷\n│ Error: first\n│ \n╵\n╷\n│ Error: second\n│ \n╵\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: first\n\nError: second",
+		},
+		{
+			name:   "the command line is left out",
+			output: "terraform plan -var=token=secret\nError: Invalid reference\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)\nError: Invalid reference",
+		},
+		{
+			name:   "output without an error message",
+			output: "terraform plan -var=token=secret\ndata.x.y: Reading...\n",
+			want:   "failed to execute 'terraform plan' (exit status 1)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := NewCommandError("plan", exitErr, tt.output)
+			assert.EqualError(t, err, tt.want)
+			assert.ErrorIs(t, err, exitErr)
+		})
+	}
+}
+
 func TestRender(t *testing.T) {
 	t.Parallel()
 
@@ -235,6 +293,51 @@ Plan: 1 to import, 2 to add, 3 to change, 4 to destroy.
 Plan: 1 to import, 2 to add, 3 to change, 4 to destroy.
 `,
 			expectedErr: false,
+		},
+		{
+			name: "data source whose type and name contain resource",
+			planResult: &PlanResult{
+				Adds: 1,
+				PlanOutput: `
+Terraform used the selected providers to generate the following execution plan. Resource actions are indicated with the following symbols:
+  + create
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # data.azurerm_resource_group.resource_group will be read during apply
+  # (depends on a resource or a module with changes pending)
+ <= data "azurerm_resource_group" "resource_group" {
+      + id       = (known after apply)
+      + location = (known after apply)
+      + name     = "example"
+    }
+
+  # azurerm_resource_group.example will be created
+  + resource "azurerm_resource_group" "example" {
+      + id       = (known after apply)
+      + location = "westeurope"
+      + name     = "example"
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+`,
+			},
+			expected: `  # data.azurerm_resource_group.resource_group will be read during apply
+  # (depends on a resource or a module with changes pending)
+ <= data "azurerm_resource_group" "resource_group" {
++       id       = (known after apply)
++       location = (known after apply)
++       name     = "example"
+    }
+  # azurerm_resource_group.example will be created
+    resource "azurerm_resource_group" "example" {
++       id       = (known after apply)
++       location = "westeurope"
++       name     = "example"
+    }
+Plan: 1 to add, 0 to change, 0 to destroy.
+`,
 		},
 		{
 			name: "New outputs",
@@ -293,4 +396,64 @@ guarantee to take exactly these actions if you run "terraform apply" now.`,
 			assert.Equal(t, tc.expectedErr, err != nil)
 		})
 	}
+}
+
+// fakeTerraform writes a script that stands in for terraform during a long apply.
+// It records when it has started and, when it traps the interrupt, that it was
+// interrupted.
+func fakeTerraform(t *testing.T, trapInterrupt bool) (execPath, dir string) {
+	dir = t.TempDir()
+	trap := `trap 'echo > interrupted; exit 1' INT`
+	if !trapInterrupt {
+		trap = `trap '' INT`
+	}
+	script := "#!/bin/sh\n" + trap + "\necho > started\nwhile true; do sleep 0.05; done\n"
+	execPath = filepath.Join(dir, "terraform")
+	require.NoError(t, os.WriteFile(execPath, []byte(script), 0o755))
+	return execPath, dir
+}
+
+func cancelApplyAfterStart(t *testing.T, execPath, dir string) (time.Duration, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- newTerraform(execPath, dir).Apply(ctx, io.Discard)
+	}()
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(filepath.Join(dir, "started"))
+		return err == nil
+	}, 10*time.Second, 10*time.Millisecond)
+
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-done:
+		return time.Since(start), err
+	case <-time.After(30 * time.Second):
+		t.Fatal("Apply did not return after ctx was cancelled")
+		return 0, nil
+	}
+}
+
+func TestApplyInterruptsTerraformOnCancel(t *testing.T) {
+	execPath, dir := fakeTerraform(t, true)
+
+	_, err := cancelApplyAfterStart(t, execPath, dir)
+	require.Error(t, err)
+	assert.FileExists(t, filepath.Join(dir, "interrupted"), "terraform must be interrupted, not killed, so it can release the state lock")
+}
+
+func TestApplyKillsTerraformThatIgnoresTheInterrupt(t *testing.T) {
+	orig := applyInterruptGracePeriod
+	applyInterruptGracePeriod = 200 * time.Millisecond
+	t.Cleanup(func() { applyInterruptGracePeriod = orig })
+
+	execPath, dir := fakeTerraform(t, false)
+
+	elapsed, err := cancelApplyAfterStart(t, execPath, dir)
+	require.Error(t, err)
+	assert.NoFileExists(t, filepath.Join(dir, "interrupted"))
+	assert.Less(t, elapsed, 10*time.Second, "terraform must be killed once the grace period has passed")
 }

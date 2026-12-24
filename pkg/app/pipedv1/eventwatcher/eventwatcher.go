@@ -339,6 +339,7 @@ func (w *watcher) execute(ctx context.Context, repo git.Repo, repoID string, eve
 		outDatedDuration    = time.Hour
 		gitUpdateEvent      = false
 		branchHandledEvents = make(map[string][]*pipedservice.ReportEventStatusesRequest_Event, len(eventCfgs))
+		failedEvents        = make([]*pipedservice.ReportEventStatusesRequest_Event, 0)
 	)
 	for _, e := range eventCfgs {
 		for _, cfg := range e.Configs {
@@ -398,7 +399,7 @@ func (w *watcher) execute(ctx context.Context, repo git.Repo, repoID string, eve
 						Status:            model.EventStatus_EVENT_FAILURE,
 						StatusDescription: fmt.Sprintf("Failed to change files: %v", err),
 					}
-					branchHandledEvents[branchName] = append(branchHandledEvents[branchName], handledEvent)
+					failedEvents = append(failedEvents, handledEvent)
 					continue
 				}
 				handledEvent := &pipedservice.ReportEventStatusesRequest_Event{
@@ -425,6 +426,11 @@ func (w *watcher) execute(ctx context.Context, repo git.Repo, repoID string, eve
 			return fmt.Errorf("failed to report event statuses: %w", err)
 		}
 		w.logger.Info(fmt.Sprintf("successfully made %d events OUTDATED", len(outDatedEvents)))
+	}
+	if len(failedEvents) > 0 {
+		if _, err := w.apiClient.ReportEventStatuses(ctx, &pipedservice.ReportEventStatusesRequest{Events: failedEvents}); err != nil {
+			return fmt.Errorf("failed to report event statuses: %w", err)
+		}
 	}
 
 	if !gitUpdateEvent {
@@ -607,6 +613,12 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 
 // commitFiles commits changes if the data in Git is different from the latest event.
 func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eventName, commitMsg, gitPath string, replacements []config.EventWatcherReplacement, repo git.Repo, newBranch bool) (string, error) {
+	for _, r := range replacements {
+		if err := r.Validate(); err != nil {
+			return "", err
+		}
+	}
+
 	// Determine files to be changed by comparing with the latest event.
 	changes := make(map[string][]byte, len(replacements))
 	for _, r := range replacements {
@@ -625,9 +637,9 @@ func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eve
 		case r.YAMLField != "":
 			newContent, upToDate, err = modifyYAML(path, r.YAMLField, latestEvent.Data)
 		case r.JSONField != "":
-			// TODO: Empower Event watcher to parse JSON format
+			return "", fmt.Errorf("jsonField replacements are not supported")
 		case r.HCLField != "":
-			// TODO: Empower Event watcher to parse HCL format
+			return "", fmt.Errorf("HCLField replacements are not supported")
 		case r.Regex != "":
 			newContent, upToDate, err = modifyText(path, r.Regex, latestEvent.Data)
 		}
@@ -637,10 +649,10 @@ func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eve
 		if upToDate {
 			continue
 		}
-
 		if err := os.WriteFile(path, newContent, os.ModePerm); err != nil {
 			return "", fmt.Errorf("failed to write file: %w", err)
 		}
+
 		changes[filePath] = newContent
 	}
 	if len(changes) == 0 {
@@ -744,8 +756,9 @@ func modifyText(path, regexText, newValue string) ([]byte, bool, error) {
 		return nil, false, fmt.Errorf("failed to compile regex text (%s): %w", regexText, err)
 	}
 
-	// Extract the first capturing group.
+	// Extract the first capturing group at the top level of the regex.
 	firstGroup := ""
+	groupIndex := 0
 	re, err := syntax.Parse(regexText, syntax.Perl)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to parse the first capturing group regex: %w", err)
@@ -753,6 +766,7 @@ func modifyText(path, regexText, newValue string) ([]byte, bool, error) {
 	for _, s := range re.Sub {
 		if s.Op == syntax.OpCapture {
 			firstGroup = s.String()
+			groupIndex = s.Cap
 			break
 		}
 	}
@@ -762,14 +776,17 @@ func modifyText(path, regexText, newValue string) ([]byte, bool, error) {
 
 	var touched, outDated bool
 	newText := regex.ReplaceAllFunc(content, func(match []byte) []byte {
-		touched = true
 		submatches := regex.FindSubmatchIndex(match)
-
-		if len(submatches) < 4 {
+		if len(submatches) < 2*groupIndex+2 {
 			return match
 		}
 
-		groupStart, groupEnd := submatches[2], submatches[3]
+		// The group is -1 when it did not take part in this match, e.g. it is in an alternative that did not match.
+		groupStart, groupEnd := submatches[2*groupIndex], submatches[2*groupIndex+1]
+		if groupStart < 0 || groupEnd < 0 {
+			return match
+		}
+		touched = true
 
 		// no update on the value
 		if string(match[groupStart:groupEnd]) == newValue {

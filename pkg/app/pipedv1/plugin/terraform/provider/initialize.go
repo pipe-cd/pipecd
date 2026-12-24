@@ -15,9 +15,11 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/terraform/config"
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/terraform/toolregistry"
@@ -26,19 +28,23 @@ import (
 )
 
 // NewTerraformCommand initializes a Terraform command, including `terraform init`.
-func NewTerraformCommand(ctx context.Context, client *sdk.Client, ds sdk.DeploymentSource[config.ApplicationConfigSpec], dt *sdk.DeployTarget[config.DeployTargetConfig]) (*Terraform, error) {
+// The given opts are applied after the options built from the application config.
+func NewTerraformCommand(ctx context.Context, client *sdk.Client, ds sdk.DeploymentSource[config.ApplicationConfigSpec], dt *sdk.DeployTarget[config.DeployTargetConfig], opts ...Option) (*Terraform, error) {
 	var (
 		appSpec = ds.ApplicationConfig.Spec
 		flags   = appSpec.CommandFlags
 		envs    = appSpec.CommandEnvs
 	)
 
-	var infoWriter io.Writer
+	var (
+		infoWriter io.Writer
+		output     bytes.Buffer
+	)
 	slp, err := client.StageLogPersister()
 	if err != nil {
 		// stage log persister is not available when this functions is called outside deployment.
-		// so we use io.Discard to avoid logging errors.
-		infoWriter = io.Discard
+		// so we keep the output to show why a command failed.
+		infoWriter = &output
 	} else {
 		infoWriter = slp
 	}
@@ -52,10 +58,12 @@ func NewTerraformCommand(ctx context.Context, client *sdk.Client, ds sdk.Deploym
 	cmd := newTerraform(
 		terraformPath,
 		ds.ApplicationDirectory,
-		WithVars(mergeVars(dt.Config.Vars, appSpec.Vars)),
-		WithVarFiles(appSpec.VarFiles),
-		WithAdditionalFlags(flags.Shared, flags.Init, flags.Plan, flags.Apply),
-		WithAdditionalEnvs(envs.Shared, envs.Init, envs.Plan, envs.Apply),
+		append([]Option{
+			WithVars(mergeVars(dt.Config.Vars, appSpec.Vars)),
+			WithVarFiles(appSpec.VarFiles),
+			WithAdditionalFlags(flags.Shared, flags.Init, flags.Plan, flags.Apply),
+			WithAdditionalEnvs(envs.Shared, envs.Init, envs.Plan, envs.Apply),
+		}, opts...)...,
 	)
 
 	if err := showUsingVersion(ctx, cmd, infoWriter); err != nil {
@@ -63,7 +71,7 @@ func NewTerraformCommand(ctx context.Context, client *sdk.Client, ds sdk.Deploym
 	}
 
 	if err := cmd.init(ctx, infoWriter); err != nil {
-		return nil, fmt.Errorf("failed to execute 'terraform init' (%v)", err)
+		return nil, NewCommandError("init", err, output.String())
 	}
 
 	if err := selectWorkspace(ctx, cmd, appSpec.Workspace, infoWriter); err != nil {
@@ -74,10 +82,22 @@ func NewTerraformCommand(ctx context.Context, client *sdk.Client, ds sdk.Deploym
 }
 
 func mergeVars(deployTargetVars []string, appVars []string) []string {
-	// TODO: Validate duplication
 	mergedVars := make([]string, 0, len(deployTargetVars)+len(appVars))
-	mergedVars = append(mergedVars, deployTargetVars...)
-	mergedVars = append(mergedVars, appVars...)
+	seen := make(map[string]struct{}, len(deployTargetVars)+len(appVars))
+
+	add := func(vars []string) {
+		for _, v := range vars {
+			key, _, _ := strings.Cut(v, "=")
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			mergedVars = append(mergedVars, v)
+		}
+	}
+
+	add(deployTargetVars)
+	add(appVars)
 	return mergedVars
 }
 

@@ -182,6 +182,14 @@ func generateVariantWorkloadManifests(workloads, configmaps, secrets []provider.
 		// Update ENV references in containers.
 		updateContainers(pod.Spec.InitContainers)
 		updateContainers(pod.Spec.Containers)
+
+		// Pull images with the variant's copy of an image pull Secret.
+		for i := range pod.Spec.ImagePullSecrets {
+			ref := &pod.Spec.ImagePullSecrets[i]
+			if _, ok := secretNames[ref.Name]; ok {
+				ref.Name = makeSuffixedName(ref.Name, nameSuffix)
+			}
+		}
 	}
 
 	updateDeployment := func(d *appsv1.Deployment) {
