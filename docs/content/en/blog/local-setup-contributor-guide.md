@@ -65,15 +65,15 @@ The control plane provides the web UI, API, and metadata storage. Running it fro
 
 ### Start the control plane
 
-This command compiles the Go code, builds the web assets, and starts the control plane server locally.
+This command compiles the Go code, builds the web assets, builds a Docker image and installs the control plane into the local kind cluster with Helm.
 ```bash
-make run/pipecd
+make run/controlplane
 ```
 ### Access the UI
 
 Once the control plane is running, forward the port to access the UI from your browser. Open a new terminal and run:
 ```bash
-kubectl port-forward -n pipecd svc/pipecd 8080
+kubectl port-forward -n pipecd svc/controlplane 8080
 ```
 Then open your browser:
 

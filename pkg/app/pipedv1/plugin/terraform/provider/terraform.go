@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // applyInterruptGracePeriod is how long a cancelled apply is given to exit after
@@ -210,8 +211,7 @@ func (r PlanResult) Render() (string, error) {
 		// The outermost nest does not have a sign.
 		if tail == '{' && len(curlyBracketStack) == 0 {
 			// Terraform's outermost block would be resource block.
-			deadline := strings.Index(string(r), "resource")
-			for i := range deadline {
+			for i := range resourceKeywordIndex(r) {
 				r[i] = ' '
 			}
 		}
@@ -248,6 +248,21 @@ func (r PlanResult) Render() (string, error) {
 	return rendered.String(), nil
 }
 
+// resourceKeywordIndex returns the index of the "resource" keyword that opens a
+// resource block, or -1 when the line opens another kind of block, such as a
+// data source read during apply, whose type or name may contain "resource".
+func resourceKeywordIndex(r []rune) int {
+	for i, c := range r {
+		if unicode.IsLetter(c) {
+			if strings.HasPrefix(string(r[i:]), "resource ") {
+				return i
+			}
+			return -1
+		}
+	}
+	return -1
+}
+
 // Return rune at the top of the stack, or r in case of error.
 func signMatchBracket(l *[]rune, r rune) rune {
 	list := *l
@@ -277,6 +292,36 @@ func GetExitCode(err error) int {
 		return exitErr.ExitCode()
 	}
 	return 1
+}
+
+// terraformErrorRegex matches the first line of an error message, which newer versions of Terraform draw in a box.
+var terraformErrorRegex = regexp.MustCompile(`(?m)^(?:│ )?Error: `)
+
+// NewCommandError returns an error for a failed Terraform command that also says why it failed.
+// The error of the process is only its exit code, and Terraform writes the reason to its output.
+func NewCommandError(command string, err error, output string) error {
+	err = fmt.Errorf("failed to execute 'terraform %s' (%w)", command, err)
+
+	output = stripAnsiCodes(output)
+	loc := terraformErrorRegex.FindStringIndex(output)
+	if loc == nil {
+		// Don't fall back to the whole output. It begins with the command line, whose flags can contain secrets.
+		return err
+	}
+
+	var reason strings.Builder
+	for line := range strings.Lines(output[loc[0]:]) {
+		line = strings.TrimRight(line, " \r\n")
+		if line == "╷" || line == "╵" {
+			continue
+		}
+		if boxed, ok := strings.CutPrefix(line, "│"); ok {
+			line = strings.TrimPrefix(boxed, " ")
+		}
+		reason.WriteString(line)
+		reason.WriteString("\n")
+	}
+	return fmt.Errorf("%w\n%s", err, strings.TrimSpace(reason.String()))
 }
 
 func (t *Terraform) Plan(ctx context.Context, w io.Writer) (PlanResult, error) {

@@ -61,6 +61,7 @@ func (p *Plugin) GetLivestate(ctx context.Context, _ *sdk.ConfigNone, dts []*sdk
 	buf := &bytes.Buffer{}
 	planResult, err := cmd.Plan(ctx, buf)
 	if err != nil {
+		err = provider.NewCommandError("plan", err, buf.String())
 		input.Logger.Error("Failed to execute plan", zap.Error(err))
 		return nil, err
 	}
