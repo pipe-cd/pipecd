@@ -50,6 +50,7 @@ ECS deployments involve three distinct IAM roles. Confusing them is a common sou
     "ecs:CreateService",
     "ecs:UpdateService",
     "ecs:DescribeServices",
+    "ecs:ListServiceDeployments",
     "ecs:RegisterTaskDefinition",
     "ecs:DeregisterTaskDefinition",
     "ecs:DescribeTaskDefinition",
