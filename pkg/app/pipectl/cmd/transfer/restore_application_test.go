@@ -35,9 +35,11 @@ import (
 type fakeAPIClient struct {
 	apiservice.Client
 
-	addErr   error
-	added    []*apiservice.AddApplicationRequest
-	disabled []string
+	addErr      error
+	added       []*apiservice.AddApplicationRequest
+	disabled    []string
+	deployErr   error
+	deployCalls []*apiservice.UpdateApplicationDeployTargetsRequest
 }
 
 func (f *fakeAPIClient) AddApplication(_ context.Context, req *apiservice.AddApplicationRequest, _ ...grpc.CallOption) (*apiservice.AddApplicationResponse, error) {
@@ -51,6 +53,14 @@ func (f *fakeAPIClient) AddApplication(_ context.Context, req *apiservice.AddApp
 func (f *fakeAPIClient) DisableApplication(_ context.Context, req *apiservice.DisableApplicationRequest, _ ...grpc.CallOption) (*apiservice.DisableApplicationResponse, error) {
 	f.disabled = append(f.disabled, req.ApplicationId)
 	return &apiservice.DisableApplicationResponse{}, nil
+}
+
+func (f *fakeAPIClient) UpdateApplicationDeployTargets(_ context.Context, req *apiservice.UpdateApplicationDeployTargetsRequest, _ ...grpc.CallOption) (*apiservice.UpdateApplicationDeployTargetsResponse, error) {
+	f.deployCalls = append(f.deployCalls, req)
+	if f.deployErr != nil {
+		return nil, f.deployErr
+	}
+	return &apiservice.UpdateApplicationDeployTargetsResponse{}, nil
 }
 
 func TestRestoreApplications(t *testing.T) {
@@ -113,6 +123,55 @@ func TestRestoreApplications(t *testing.T) {
 		cli := &fakeAPIClient{addErr: errors.New("boom")}
 
 		restored, failed := restoreApplications(context.Background(), cli, []*model.Application{app}, pipedIDMap, zap.NewNop())
+
+		assert.Equal(t, 0, restored)
+		assert.Equal(t, 1, failed)
+	})
+
+	t.Run("deploy targets are restored after creation", func(t *testing.T) {
+		t.Parallel()
+		cli := &fakeAPIClient{}
+		deployTargets := map[string]*model.DeployTargets{
+			"kubernetes": {DeployTargets: []string{"prod-cluster"}},
+		}
+		appWithTargets := &model.Application{
+			Id:                    "old-app",
+			Name:                  "backend",
+			PipedId:               "old-piped",
+			DeployTargetsByPlugin: deployTargets,
+		}
+
+		restored, failed := restoreApplications(context.Background(), cli, []*model.Application{appWithTargets}, pipedIDMap, zap.NewNop())
+
+		assert.Equal(t, 1, restored)
+		assert.Equal(t, 0, failed)
+		require.Len(t, cli.deployCalls, 1)
+		assert.Equal(t, "new-1", cli.deployCalls[0].ApplicationId)
+		assert.Equal(t, deployTargets, cli.deployCalls[0].DeployTargetsByPlugin)
+	})
+
+	t.Run("application without deploy targets skips the update", func(t *testing.T) {
+		t.Parallel()
+		cli := &fakeAPIClient{}
+
+		restored, failed := restoreApplications(context.Background(), cli, []*model.Application{app}, pipedIDMap, zap.NewNop())
+
+		assert.Equal(t, 1, restored)
+		assert.Equal(t, 0, failed)
+		assert.Empty(t, cli.deployCalls)
+	})
+
+	t.Run("failed deploy targets update is counted", func(t *testing.T) {
+		t.Parallel()
+		cli := &fakeAPIClient{deployErr: errors.New("boom")}
+		appWithTargets := &model.Application{
+			Id:                    "old-app",
+			Name:                  "backend",
+			PipedId:               "old-piped",
+			DeployTargetsByPlugin: map[string]*model.DeployTargets{"kubernetes": {DeployTargets: []string{"prod-cluster"}}},
+		}
+
+		restored, failed := restoreApplications(context.Background(), cli, []*model.Application{appWithTargets}, pipedIDMap, zap.NewNop())
 
 		assert.Equal(t, 0, restored)
 		assert.Equal(t, 1, failed)
