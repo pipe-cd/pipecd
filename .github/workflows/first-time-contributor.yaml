@@ -4,11 +4,14 @@ name: First-time contributor welcome
 # It always uses the workflow file of the default branch,
 # and it never checks out or runs the code of the pull request.
 on:
+  issues:
+    types: [opened]
   workflow_run:
     workflows: [pull_request_event]
     types: [completed]
 
 permissions:
+  issues: write
   pull-requests: write
 
 jobs:
@@ -127,5 +130,73 @@ jobs:
               owner,
               repo,
               issue_number: prNumber,
+              body,
+            });
+
+  welcome-first-issue:
+    if: github.event_name == 'issues' && github.event.action == 'opened'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Welcome first-time contributor on an issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issue = context.payload.issue;
+            const author = issue.user;
+
+            if (author.type === 'Bot') {
+              core.info('Skipping bot account.');
+              return;
+            }
+
+            // Count only actual issues opened before this one. Pull requests
+            // also appear in the issues API and must not affect this check.
+            const priorIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              creator: author.login,
+              state: 'all',
+              per_page: 100,
+            });
+            const hasPriorIssue = priorIssues.some(item =>
+              !item.pull_request && item.number < issue.number
+            );
+
+            if (hasPriorIssue) {
+              core.info(`@${author.login} has opened a previous issue.`);
+              return;
+            }
+
+            // Avoid posting a duplicate if GitHub retries this workflow.
+            const marker = '<!-- first-time-issue-welcome -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: issue.number,
+            });
+            if (comments.some(comment => comment.body && comment.body.includes(marker))) {
+              console.log('The welcome comment was already posted.');
+              return;
+            }
+
+            const body = `${marker}
+            👋 Hi @${author.login}, thanks for opening your first issue in **PipeCD**!
+
+            We’re really happy to have you here. If you’d like to contribute to PipeCD, the resources below explain how to get started.
+
+            ### Helpful resources
+            - Contributing guide: https://github.com/pipe-cd/pipecd/blob/master/CONTRIBUTING.md
+            - Development setup: https://github.com/pipe-cd/pipecd/blob/master/CONTRIBUTING.md#development
+
+            ### 💬 Need help?
+            If anything is unclear, feel free to ask in this issue or join us on the CNCF Slack in the **#pipecd** channel.
+            You can get your Slack invite from: https://communityinviter.com/apps/cloud-native/cncf`;
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issue.number,
               body,
             });
