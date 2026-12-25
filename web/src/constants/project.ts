@@ -75,17 +75,30 @@ const LABEL_PAIR = "[^;{}:,\\s]+:[^;{}:,\\s]+";
 // or malformed ("{garbage}") label content is rejected.
 const LABEL_BLOCK = `(\\{${LABEL_PAIR}(,${LABEL_PAIR})*\\})?`;
 
-// example: resources=(\*|application(\{key:value(,key:value)*\})?|deployment(\{key:value(,key:value)*\})?|...|,)+;\s*actions=(\*|get|list|create|update|delete|,)+
-const POLICY =
-  "resources=(" +
+const resourceItem =
+  "(" +
   rbacResourceTypes()
     .map((v) => v.replace(/\*/g, "\\*") + LABEL_BLOCK)
     .join("|") +
-  "|,)+;\\s*actions=(" +
+  ")";
+const actionItem =
+  "(" +
   rbacActionTypes()
     .map((v) => v.replace(/\*/g, "\\*"))
     .join("|") +
-  "|,)+";
+  ")";
+
+// example: resources=RESOURCE(,RESOURCE)*;\s*actions=ACTION(,ACTION)*
+const POLICY =
+  "resources=" +
+  resourceItem +
+  "(," +
+  resourceItem +
+  ")*;\\s*actions=" +
+  actionItem +
+  "(," +
+  actionItem +
+  ")*";
 
 // The whole text must be policies separated by blank lines, the way
 // parseRBACPolicies splits them. Without the anchors, only the first policy
