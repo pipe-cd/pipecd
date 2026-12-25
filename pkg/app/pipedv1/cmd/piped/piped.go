@@ -311,6 +311,10 @@ func (p *piped) run(ctx context.Context, input cli.Input) (runErr error) {
 	}
 
 	metadataStoreRegistry := metadatastore.NewMetadataStoreRegistry(apiClient)
+	// Plugins still use the plugin service while they are stopping, for example to send the remaining stage logs.
+	// So it has its own context, which is cancelled only after all plugins have been stopped.
+	pluginServiceCtx, stopPluginService := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopPluginService()
 	// Start running plugin service server.
 	{
 		var (
@@ -330,7 +334,7 @@ func (p *piped) run(ctx context.Context, input cli.Input) (runErr error) {
 		// TODO: Ensure piped <-> plugin communication is secure.
 		server := rpc.NewServer(service, opts...)
 		group.Go(func() error {
-			return server.Run(ctx)
+			return server.Run(pluginServiceCtx)
 		})
 	}
 
@@ -345,6 +349,7 @@ func (p *piped) run(ctx context.Context, input cli.Input) (runErr error) {
 
 		group.Go(func() error {
 			<-ctx.Done()
+			defer stopPluginService()
 			wg := &sync.WaitGroup{}
 			for _, plg := range plugins {
 				wg.Go(func() {

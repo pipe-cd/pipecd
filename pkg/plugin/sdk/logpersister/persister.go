@@ -160,19 +160,27 @@ func (p *persister) flush(ctx context.Context) (flushes, deletes int) {
 	return
 }
 
+// flushAll sends the remaining logs of all stage persisters and waits until all of them are done.
 func (p *persister) flushAll(ctx context.Context) int {
-	var num = 0
+	var (
+		num int
+		wg  sync.WaitGroup
+	)
 
 	p.stagePersisters.Range(func(_, v interface{}) bool {
 		sp := v.(*stageLogPersister)
 		if !sp.isStale(p.stalePeriod) {
 			num++
-			go sp.flushFromLastCheckpoint(ctx)
+			wg.Go(func() {
+				// The error was already logged while reporting.
+				_ = sp.flushFromLastCheckpoint(ctx)
+			})
 		}
 		return true
 	})
 
 	p.logger.Info(fmt.Sprintf("flushing all of %d stage persisters", num))
+	wg.Wait()
 	return num
 }
 
