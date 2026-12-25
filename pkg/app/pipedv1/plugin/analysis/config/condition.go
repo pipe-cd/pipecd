@@ -88,6 +88,11 @@ func (m *AnalysisMetrics) Validate() error {
 	if m.Deviation != AnalysisDeviationEither && m.Deviation != AnalysisDeviationHigh && m.Deviation != AnalysisDeviationLow {
 		return fmt.Errorf("\"deviation\" have to be one of %s, %s or %s", AnalysisDeviationEither, AnalysisDeviationHigh, AnalysisDeviationLow)
 	}
+	if m.Strategy == AnalysisStrategyThreshold {
+		if err := m.Expected.Validate(); err != nil {
+			return fmt.Errorf("invalid \"expected\" for the THRESHOLD strategy: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -100,6 +105,12 @@ type AnalysisExpected struct {
 func (e *AnalysisExpected) Validate() error {
 	if e.Min == nil && e.Max == nil {
 		return fmt.Errorf("expected range is undefined")
+	}
+	if e.Min != nil && e.Max != nil && *e.Min > *e.Max {
+		return fmt.Errorf("expected range is invalid: min (%s) is greater than max (%s)",
+			strconv.FormatFloat(*e.Min, 'f', -1, 64),
+			strconv.FormatFloat(*e.Max, 'f', -1, 64),
+		)
 	}
 	return nil
 }
