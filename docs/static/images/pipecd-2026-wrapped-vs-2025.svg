@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 456" width="760" height="456" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+<title id="t">PipeCD in 2025 vs 2026</title>
+<desc id="d">Contributors: 38 in 2025, 86 in 2026; First-time contributors: 22 in 2025, 76 in 2026; Issues opened: 98 in 2025, 318 in 2026; People who opened an issue: 27 in 2025, 101 in 2026; People who reviewed a merged PR: 13 in 2025, 19 in 2026; Merged PRs (excluding bots): 710 in 2025, 407 in 2026; New forks of pipe-cd/pipecd: 52 in 2025, 228 in 2026.</desc>
+<rect x="0.5" y="0.5" width="759" height="455" rx="10" fill="#ffffff" stroke="#e3e6ee"/>
+<text x="28" y="40" font-size="19" font-weight="700" fill="#1f2433">2025 vs 2026</text>
+<text x="28" y="62" font-size="13" fill="#6b7280">January 1 to December 21, all public repositories in the pipe-cd GitHub organization</text>
+<rect x="582" y="30" width="12" height="12" rx="2" fill="#c4c9d4"/><text x="600" y="40.5" font-size="13" fill="#1f2433">2025</text>
+<rect x="662" y="30" width="12" height="12" rx="2" fill="#283778"/><text x="680" y="40.5" font-size="13" fill="#1f2433">2026</text>
+<text x="28" y="110" font-size="14" fill="#1f2433">Contributors</text>
+<path d="M270,94 H426.06976744186045 Q429.06976744186045,94 429.06976744186045,97 V102 Q429.06976744186045,105 426.06976744186045,105 H270 Z" fill="#c4c9d4"/>
+<text x="437.1" y="103.5" font-size="12" fill="#6b7280">38</text>
+<path d="M270,108 H627.0 Q630.0,108 630.0,111 V119 Q630.0,122 627.0,122 H270 Z" fill="#283778"/>
+<text x="638.0" y="119.5" font-size="13" font-weight="700" fill="#1f2433">86</text>
+<text x="732" y="114" font-size="13" font-weight="600" fill="#1f2433" text-anchor="end">+126%</text>
+<line x1="28" x2="732" y1="132" y2="132" stroke="#eceef3"/>
+<text x="28" y="160" font-size="14" fill="#1f2433">First-time contributors</text>
+<path d="M270,144 H371.2105263157895 Q374.2105263157895,144 374.2105263157895,147 V152 Q374.2105263157895,155 371.2105263157895,155 H270 Z" fill="#c4c9d4"/>
+<text x="382.2" y="153.5" font-size="12" fill="#6b7280">22</text>
+<path d="M270,158 H627.0 Q630.0,158 630.0,161 V169 Q630.0,172 627.0,172 H270 Z" fill="#283778"/>
+<text x="638.0" y="169.5" font-size="13" font-weight="700" fill="#1f2433">76</text>
+<text x="732" y="164" font-size="13" font-weight="600" fill="#1f2433" text-anchor="end">+245%</text>
+<line x1="28" x2="732" y1="182" y2="182" stroke="#eceef3"/>
+<text x="28" y="210" font-size="14" fill="#1f2433">Issues opened</text>
+<path d="M270,194 H377.9433962264151 Q380.9433962264151,194 380.9433962264151,197 V202 Q380.9433962264151,205 377.9433962264151,205 H270 Z" fill="#c4c9d4"/>
+<text x="388.9" y="203.5" font-size="12" fill="#6b7280">98</text>
+<path d="M270,208 H627.0 Q630.0,208 630.0,211 V219 Q630.0,222 627.0,222 H270 Z" fill="#283778"/>
+<text x="638.0" y="219.5" font-size="13" font-weight="700" fill="#1f2433">318</text>
+<text x="732" y="214" font-size="13" font-weight="600" fill="#1f2433" text-anchor="end">+224%</text>
+<line x1="28" x2="732" y1="232" y2="232" stroke="#eceef3"/>
+<text x="28" y="260" font-size="14" fill="#1f2433">People who opened an issue</text>
+<path d="M270,244 H363.23762376237624 Q366.23762376237624,244 366.23762376237624,247 V252 Q366.23762376237624,255 363.23762376237624,255 H270 Z" fill="#c4c9d4"/>
+<text x="374.2" y="253.5" font-size="12" fill="#6b7280">27</text>
+<path d="M270,258 H627.0 Q630.0,258 630.0,261 V269 Q630.0,272 627.0,272 H270 Z" fill="#283778"/>
+<text x="638.0" y="269.5" font-size="13" font-weight="700" fill="#1f2433">101</text>
+<text x="732" y="264" font-size="13" font-weight="600" fill="#1f2433" text-anchor="end">+274%</text>
+<line x1="28" x2="732" y1="282" y2="282" stroke="#eceef3"/>
+<text x="28" y="310" font-size="14" fill="#1f2433">People who reviewed a merged PR</text>
+<path d="M270,294 H513.3157894736842 Q516.3157894736842,294 516.3157894736842,297 V302 Q516.3157894736842,305 513.3157894736842,305 H270 Z" fill="#c4c9d4"/>
+<text x="524.3" y="303.5" font-size="12" fill="#6b7280">13</text>
+<path d="M270,308 H627.0 Q630.0,308 630.0,311 V319 Q630.0,322 627.0,322 H270 Z" fill="#283778"/>
+<text x="638.0" y="319.5" font-size="13" font-weight="700" fill="#1f2433">19</text>
+<text x="732" y="314" font-size="13" font-weight="600" fill="#1f2433" text-anchor="end">+46%</text>
+<line x1="28" x2="732" y1="332" y2="332" stroke="#eceef3"/>
+<text x="28" y="360" font-size="14" fill="#1f2433">Merged PRs (excluding bots)</text>
+<path d="M270,344 H627.0 Q630.0,344 630.0,347 V352 Q630.0,355 627.0,355 H270 Z" fill="#c4c9d4"/>
+<text x="638.0" y="353.5" font-size="12" fill="#6b7280">710</text>
+<path d="M270,358 H473.3661971830986 Q476.3661971830986,358 476.3661971830986,361 V369 Q476.3661971830986,372 473.3661971830986,372 H270 Z" fill="#283778"/>
+<text x="484.4" y="369.5" font-size="13" font-weight="700" fill="#1f2433">407</text>
+<text x="732" y="364" font-size="13" font-weight="600" fill="#6b7280" text-anchor="end">−43%</text>
+<line x1="28" x2="732" y1="382" y2="382" stroke="#eceef3"/>
+<text x="28" y="410" font-size="14" fill="#1f2433">New forks of pipe-cd/pipecd</text>
+<path d="M270,394 H349.10526315789474 Q352.10526315789474,394 352.10526315789474,397 V402 Q352.10526315789474,405 349.10526315789474,405 H270 Z" fill="#c4c9d4"/>
+<text x="360.1" y="403.5" font-size="12" fill="#6b7280">52</text>
+<path d="M270,408 H627.0 Q630.0,408 630.0,411 V419 Q630.0,422 627.0,422 H270 Z" fill="#283778"/>
+<text x="638.0" y="419.5" font-size="13" font-weight="700" fill="#1f2433">228</text>
+<text x="732" y="414" font-size="13" font-weight="600" fill="#1f2433" text-anchor="end">+338%</text>
+</svg>

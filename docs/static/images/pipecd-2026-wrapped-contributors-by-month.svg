@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 374" width="760" height="374" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Contributors per month, 2025 vs 2026</title>
+<desc id="d">People with a merged pull request in the pipe-cd organization each month. 2025: Jan 8, Feb 8, Mar 6, Apr 15, May 14, Jun 12, Jul 14, Aug 13, Sep 12, Oct 7, Nov 7, Dec 3. 2026: Jan 9, Feb 6, Mar 11, Apr 13, May 7, Jun 6, Jul 17, Aug 25, Sep 18, Oct 24, Nov 22, Dec 27 (December 2026 runs to the 21st).</desc>
+<rect x="0.5" y="0.5" width="759" height="373" rx="10" fill="#ffffff" stroke="#e3e6ee"/>
+<text x="28" y="40" font-size="19" font-weight="700" fill="#1f2433">Contributors per month</text>
+<text x="28" y="62" font-size="13" fill="#6b7280">People with a merged pull request in the pipe-cd GitHub organization</text>
+<rect x="582" y="30" width="12" height="12" rx="2" fill="#c4c9d4"/><text x="600" y="40.5" font-size="13" fill="#1f2433">2025</text>
+<rect x="662" y="30" width="12" height="12" rx="2" fill="#283778"/><text x="680" y="40.5" font-size="13" fill="#1f2433">2026</text>
+<line x1="52" x2="732" y1="338.0" y2="338.0" stroke="#c9ccd4" stroke-width="1"/>
+<text x="42" y="342.0" font-size="12" fill="#6b7280" text-anchor="end">0</text>
+<line x1="52" x2="732" y1="256.0" y2="256.0" stroke="#eceef3" stroke-width="1"/>
+<text x="42" y="260.0" font-size="12" fill="#6b7280" text-anchor="end">10</text>
+<line x1="52" x2="732" y1="174.0" y2="174.0" stroke="#eceef3" stroke-width="1"/>
+<text x="42" y="178.0" font-size="12" fill="#6b7280" text-anchor="end">20</text>
+<line x1="52" x2="732" y1="92.0" y2="92.0" stroke="#eceef3" stroke-width="1"/>
+<text x="42" y="96.0" font-size="12" fill="#6b7280" text-anchor="end">30</text>
+<path d="M62.3,338.0 V276.4 Q62.3,272.4 66.3,272.4 H75.3 Q79.3,272.4 79.3,276.4 V338.0 Z" fill="#c4c9d4"/>
+<path d="M81.3,338.0 V268.2 Q81.3,264.2 85.3,264.2 H94.3 Q98.3,264.2 98.3,268.2 V338.0 Z" fill="#283778"/>
+<text x="70.8" y="266.4" font-size="11" fill="#6b7280" text-anchor="middle">8</text>
+<text x="89.8" y="258.2" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">9</text>
+<text x="80.3" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Jan</text>
+<path d="M119.0,338.0 V276.4 Q119.0,272.4 123.0,272.4 H132.0 Q136.0,272.4 136.0,276.4 V338.0 Z" fill="#c4c9d4"/>
+<path d="M138.0,338.0 V292.8 Q138.0,288.8 142.0,288.8 H151.0 Q155.0,288.8 155.0,292.8 V338.0 Z" fill="#283778"/>
+<text x="127.5" y="266.4" font-size="11" fill="#6b7280" text-anchor="middle">8</text>
+<text x="146.5" y="282.8" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">6</text>
+<text x="137.0" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Feb</text>
+<path d="M175.7,338.0 V292.8 Q175.7,288.8 179.7,288.8 H188.7 Q192.7,288.8 192.7,292.8 V338.0 Z" fill="#c4c9d4"/>
+<path d="M194.7,338.0 V251.8 Q194.7,247.8 198.7,247.8 H207.7 Q211.7,247.8 211.7,251.8 V338.0 Z" fill="#283778"/>
+<text x="184.2" y="282.8" font-size="11" fill="#6b7280" text-anchor="middle">6</text>
+<text x="203.2" y="241.8" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">11</text>
+<text x="193.7" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Mar</text>
+<path d="M232.3,338.0 V219.0 Q232.3,215.0 236.3,215.0 H245.3 Q249.3,215.0 249.3,219.0 V338.0 Z" fill="#c4c9d4"/>
+<path d="M251.3,338.0 V235.4 Q251.3,231.4 255.3,231.4 H264.3 Q268.3,231.4 268.3,235.4 V338.0 Z" fill="#283778"/>
+<text x="240.8" y="209.0" font-size="11" fill="#6b7280" text-anchor="middle">15</text>
+<text x="259.8" y="225.4" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">13</text>
+<text x="250.3" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Apr</text>
+<path d="M289.0,338.0 V227.2 Q289.0,223.2 293.0,223.2 H302.0 Q306.0,223.2 306.0,227.2 V338.0 Z" fill="#c4c9d4"/>
+<path d="M308.0,338.0 V284.6 Q308.0,280.6 312.0,280.6 H321.0 Q325.0,280.6 325.0,284.6 V338.0 Z" fill="#283778"/>
+<text x="297.5" y="217.2" font-size="11" fill="#6b7280" text-anchor="middle">14</text>
+<text x="316.5" y="274.6" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">7</text>
+<text x="307.0" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">May</text>
+<path d="M345.7,338.0 V243.6 Q345.7,239.6 349.7,239.6 H358.7 Q362.7,239.6 362.7,243.6 V338.0 Z" fill="#c4c9d4"/>
+<path d="M364.7,338.0 V292.8 Q364.7,288.8 368.7,288.8 H377.7 Q381.7,288.8 381.7,292.8 V338.0 Z" fill="#283778"/>
+<text x="354.2" y="233.6" font-size="11" fill="#6b7280" text-anchor="middle">12</text>
+<text x="373.2" y="282.8" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">6</text>
+<text x="363.7" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Jun</text>
+<path d="M402.3,338.0 V227.2 Q402.3,223.2 406.3,223.2 H415.3 Q419.3,223.2 419.3,227.2 V338.0 Z" fill="#c4c9d4"/>
+<path d="M421.3,338.0 V202.6 Q421.3,198.6 425.3,198.6 H434.3 Q438.3,198.6 438.3,202.6 V338.0 Z" fill="#283778"/>
+<text x="410.8" y="217.2" font-size="11" fill="#6b7280" text-anchor="middle">14</text>
+<text x="429.8" y="192.6" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">17</text>
+<text x="420.3" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Jul</text>
+<path d="M459.0,338.0 V235.4 Q459.0,231.4 463.0,231.4 H472.0 Q476.0,231.4 476.0,235.4 V338.0 Z" fill="#c4c9d4"/>
+<path d="M478.0,338.0 V137.0 Q478.0,133.0 482.0,133.0 H491.0 Q495.0,133.0 495.0,137.0 V338.0 Z" fill="#283778"/>
+<text x="467.5" y="225.4" font-size="11" fill="#6b7280" text-anchor="middle">13</text>
+<text x="486.5" y="127.0" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">25</text>
+<text x="477.0" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Aug</text>
+<path d="M515.7,338.0 V243.6 Q515.7,239.6 519.7,239.6 H528.7 Q532.7,239.6 532.7,243.6 V338.0 Z" fill="#c4c9d4"/>
+<path d="M534.7,338.0 V194.4 Q534.7,190.4 538.7,190.4 H547.7 Q551.7,190.4 551.7,194.4 V338.0 Z" fill="#283778"/>
+<text x="524.2" y="233.6" font-size="11" fill="#6b7280" text-anchor="middle">12</text>
+<text x="543.2" y="184.4" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">18</text>
+<text x="533.7" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Sep</text>
+<path d="M572.3,338.0 V284.6 Q572.3,280.6 576.3,280.6 H585.3 Q589.3,280.6 589.3,284.6 V338.0 Z" fill="#c4c9d4"/>
+<path d="M591.3,338.0 V145.2 Q591.3,141.2 595.3,141.2 H604.3 Q608.3,141.2 608.3,145.2 V338.0 Z" fill="#283778"/>
+<text x="580.8" y="274.6" font-size="11" fill="#6b7280" text-anchor="middle">7</text>
+<text x="599.8" y="135.2" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">24</text>
+<text x="590.3" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Oct</text>
+<path d="M629.0,338.0 V284.6 Q629.0,280.6 633.0,280.6 H642.0 Q646.0,280.6 646.0,284.6 V338.0 Z" fill="#c4c9d4"/>
+<path d="M648.0,338.0 V161.6 Q648.0,157.6 652.0,157.6 H661.0 Q665.0,157.6 665.0,161.6 V338.0 Z" fill="#283778"/>
+<text x="637.5" y="274.6" font-size="11" fill="#6b7280" text-anchor="middle">7</text>
+<text x="656.5" y="151.6" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">22</text>
+<text x="647.0" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Nov</text>
+<path d="M685.7,338.0 V317.4 Q685.7,313.4 689.7,313.4 H698.7 Q702.7,313.4 702.7,317.4 V338.0 Z" fill="#c4c9d4"/>
+<path d="M704.7,338.0 V120.6 Q704.7,116.6 708.7,116.6 H717.7 Q721.7,116.6 721.7,120.6 V338.0 Z" fill="#283778"/>
+<text x="694.2" y="307.4" font-size="11" fill="#6b7280" text-anchor="middle">3</text>
+<text x="713.2" y="110.6" font-size="11" font-weight="600" fill="#1f2433" text-anchor="middle">27</text>
+<text x="703.7" y="358.0" font-size="12" fill="#6b7280" text-anchor="middle">Dec</text>
+</svg>
