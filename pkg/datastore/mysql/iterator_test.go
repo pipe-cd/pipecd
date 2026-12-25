@@ -16,6 +16,7 @@ package mysql
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -131,6 +132,11 @@ func TestData(t *testing.T) {
 				"CreatedAt": float64(100),
 			},
 		},
+		{
+			name:         "invalid json returns empty map",
+			rowData:      `not-valid-json`,
+			expectedData: map[string]any{},
+		},
 	}
 
 	for _, tc := range testcases {
@@ -140,4 +146,22 @@ func TestData(t *testing.T) {
 			assert.Equal(t, tc.expectedData, data)
 		})
 	}
+}
+
+func TestConvertKeys(t *testing.T) {
+	t.Parallel()
+
+	// Non-idempotent converter ensures each key is visited exactly once without
+	// re-iterating newly inserted keys.
+	addPrefix := func(k string) string {
+		return "p_" + k
+	}
+
+	input := json.RawMessage(`{"a":1,"b":{"c":2},"d":3,"e":null}`)
+	got := convertKeys(input, addPrefix)
+
+	var gotMap, wantMap map[string]any
+	assert.NoError(t, json.Unmarshal(got, &gotMap))
+	assert.NoError(t, json.Unmarshal([]byte(`{"p_a":1,"p_b":{"p_c":2},"p_d":3,"p_e":null}`), &wantMap))
+	assert.Equal(t, wantMap, gotMap)
 }
