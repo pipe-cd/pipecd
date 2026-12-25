@@ -16,11 +16,13 @@ package mysql
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -263,4 +265,97 @@ func TestUpdateCommand(t *testing.T) {
 			assert.Equal(t, tc.wantErr, err)
 		})
 	}
+}
+
+func TestConcurrentCommandUpdatesPreserveCommittedResult(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	observer, err := sql.Open("mysql", clientDSN)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, observer.Close()) })
+
+	col := &collection{kind: "Command", factory: func() any { return &model.Command{} }}
+	cmd := &model.Command{
+		Id:        uuid.NewString(),
+		PipedId:   "piped-id",
+		ProjectId: "project-id",
+		CreatedAt: 1,
+		UpdatedAt: 1,
+	}
+	require.NoError(t, client.Create(ctx, col, cmd.Id, cmd))
+
+	firstRead := make(chan struct{})
+	commitFirst := make(chan struct{})
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- client.Update(ctx, col, cmd.Id, func(entity any) error {
+			command := entity.(*model.Command)
+			command.Status = model.CommandStatus_COMMAND_SUCCEEDED
+			command.Metadata = map[string]string{model.MetadataKeyTriggeredDeploymentID: "deployment-id"}
+			command.HandledAt = 2
+			command.UpdatedAt = 3
+			close(firstRead)
+			select {
+			case <-commitFirst:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+	select {
+	case <-firstRead:
+	case err := <-firstDone:
+		t.Fatalf("first update finished before reading the row: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- client.Update(ctx, col, cmd.Id, func(entity any) error {
+			command := entity.(*model.Command)
+			if command.Status != model.CommandStatus_COMMAND_SUCCEEDED ||
+				command.Metadata[model.MetadataKeyTriggeredDeploymentID] != "deployment-id" ||
+				command.HandledAt != 2 || command.UpdatedAt != 3 {
+				return fmt.Errorf("second updater read a stale command: %v", command)
+			}
+			command.Commander = "second-writer"
+			return nil
+		})
+	}()
+
+	// Observe the database lock wait before allowing the first update to
+	// commit, so the transactions overlap regardless of goroutine scheduling.
+	const query = `SELECT EXISTS (
+		SELECT 1 FROM performance_schema.data_lock_waits w
+		JOIN performance_schema.data_locks l
+			ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+		WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'Command'
+	)`
+	var secondEarlyErr error
+	var secondFinishedEarly bool
+	require.Eventually(t, func() bool {
+		select {
+		case secondEarlyErr = <-secondDone:
+			secondFinishedEarly = true
+			return true
+		default:
+		}
+		var waiting bool
+		return observer.QueryRowContext(ctx, query).Scan(&waiting) == nil && waiting
+	}, 10*time.Second, 20*time.Millisecond, "second update did not reach the row lock")
+	require.False(t, secondFinishedEarly, "second update finished before the first committed: %v", secondEarlyErr)
+	close(commitFirst)
+	require.NoError(t, <-firstDone)
+	require.NoError(t, <-secondDone)
+
+	var got model.Command
+	require.NoError(t, client.Get(ctx, col, cmd.Id, &got))
+	assert.Equal(t, model.CommandStatus_COMMAND_SUCCEEDED, got.Status)
+	assert.Equal(t, "deployment-id", got.Metadata[model.MetadataKeyTriggeredDeploymentID])
+	assert.EqualValues(t, 2, got.HandledAt)
+	assert.EqualValues(t, 3, got.UpdatedAt)
+	assert.Equal(t, "second-writer", got.Commander)
 }

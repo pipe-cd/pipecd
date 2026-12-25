@@ -34,7 +34,10 @@ const (
 	version = "8.0"
 )
 
-var client *mysql.MySQL
+var (
+	client    *mysql.MySQL
+	clientDSN string
+)
 
 func TestMain(m *testing.M) {
 	pool, err := dockertest.NewPool("")
@@ -60,6 +63,7 @@ func TestMain(m *testing.M) {
 	}
 
 	url := fmt.Sprintf("root:secret@tcp(localhost:%s)", res.GetPort("3306/tcp"))
+	clientDSN = url + "/" + db
 	var ens ensurer.SQLEnsurer
 	if err := pool.Retry(func() error {
 		ens, err = ensurer.NewMySQLEnsurer(url, db, "", "", zap.NewNop())
@@ -80,7 +84,7 @@ func TestMain(m *testing.M) {
 	}
 
 	if err := pool.Retry(func() error {
-		client, err = mysql.NewMySQL(url, db)
+		client, err = mysql.NewMySQL(clientDSN, "")
 		if err != nil {
 			return err
 		}
