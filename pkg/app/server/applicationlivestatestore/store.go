@@ -17,6 +17,7 @@ package applicationlivestatestore
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"go.uber.org/zap"
 
@@ -91,6 +92,24 @@ func (s *store) PutStateSnapshot(ctx context.Context, snapshot *model.Applicatio
 }
 
 func (s *store) PatchKubernetesApplicationLiveState(ctx context.Context, events []*model.KubernetesResourceStateEvent) {
+	// Apply the events from the oldest to the newest version so that an older
+	// event never overwrites a newer one in the same request.
+	//
+	// The snapshot version must not be moved forward here. It is shared by all
+	// resources of an application, so a delayed event of another resource would
+	// be skipped even though it has never been applied.
+	events = slices.Clone(events)
+	slices.SortStableFunc(events, func(a, b *model.KubernetesResourceStateEvent) int {
+		switch {
+		case a.SnapshotVersion.IsBefore(b.SnapshotVersion):
+			return -1
+		case b.SnapshotVersion.IsBefore(a.SnapshotVersion):
+			return 1
+		default:
+			return 0
+		}
+	})
+
 	snapshots := make(map[string]*model.ApplicationLiveStateSnapshot)
 	for _, ev := range events {
 		snapshot, ok := snapshots[ev.ApplicationId]
