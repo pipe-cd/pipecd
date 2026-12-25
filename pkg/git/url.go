@@ -92,12 +92,15 @@ func MakeDirURL(repoURL, dir, branch string) (string, error) {
 		subPath = "tree"
 	}
 
-	dir = normalizeDir(dir)
-	if dir == "" {
-		return fmt.Sprintf("%s://%s/%s/%s/%s", scheme, u.Host, repoPath, subPath, branch), nil
+	link := url.URL{
+		Scheme: scheme,
+		Host:   u.Host,
+		Path:   fmt.Sprintf("/%s/%s/%s", repoPath, subPath, branch),
 	}
-
-	return fmt.Sprintf("%s://%s/%s/%s/%s/%s", scheme, u.Host, repoPath, subPath, branch, dir), nil
+	if dir = normalizeDir(dir); dir != "" {
+		link.Path += "/" + dir
+	}
+	return link.String(), nil
 }
 
 // MakeFileCreationURL builds a link to create a file under the given directory.
