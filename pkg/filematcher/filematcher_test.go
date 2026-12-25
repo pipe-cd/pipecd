@@ -343,6 +343,12 @@ func TestEscapedLiteralCharacters(t *testing.T) {
 		{`apps/\1.yaml`, "apps/1.yaml", true},
 		{`apps/[a\-z].yaml`, "apps/-.yaml", true},
 		{`apps/[a\-z].yaml`, "apps/m.yaml", false},
+		{`apps/[[\:alpha:]].yaml`, "apps/a].yaml", true},
+		{`apps/[[\:alpha:]].yaml`, "apps/a.yaml", false},
+		{`apps/[[:\alpha:]].yaml`, "apps/a].yaml", true},
+		{`apps/[[:alpha:]].yaml`, "apps/a.yaml", true},
+		{`apps/[[:alpha:]].yaml`, "apps/1.yaml", false},
+		{`apps/\世.yaml`, "apps/世.yaml", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.pattern+"/"+tt.file, func(t *testing.T) {
