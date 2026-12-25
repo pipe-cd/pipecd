@@ -418,6 +418,93 @@ func TestPlugin_executeK8sPrimaryRolloutStage_withPrune(t *testing.T) {
 	})
 }
 
+func TestPlugin_executeK8sPrimaryRolloutStage_withIstioAndPrune(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	// initialize tool registry
+	testRegistry := toolregistrytest.NewTestToolRegistry(t)
+
+	// initialize deploy target config and dynamic client for assertions with envtest
+	dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+	deployTargets := []*sdk.DeployTarget[kubeConfigPkg.KubernetesDeployTargetConfig]{
+		{
+			Name:   "default",
+			Config: *dtConfig,
+		},
+	}
+
+	// install istio
+	installIstioCRDs(t, dtConfig)
+
+	newInput := func(stageName, stageConfig string, source sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]) *sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec] {
+		return &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+			Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+				StageName:              stageName,
+				StageConfig:            []byte(stageConfig),
+				TargetDeploymentSource: source,
+				Deployment: sdk.Deployment{
+					PipedID:       "piped-id",
+					ApplicationID: "app-id",
+				},
+			},
+			Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+			Logger: zaptest.NewLogger(t),
+		}
+	}
+
+	target := filepath.Join("testdata", "primary_rollout_istio")
+	targetCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(target, "app.pipecd.yaml"), "kubernetes")
+
+	// The running commit has one more manifest, which must be pruned.
+	running := t.TempDir()
+	require.NoError(t, os.CopyFS(running, os.DirFS(target)))
+	require.NoError(t, os.WriteFile(filepath.Join(running, "configmap.yaml"), []byte(`
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: removed-from-git
+`), 0o600))
+	runningCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(running, "app.pipecd.yaml"), "kubernetes")
+	runningCfg.Spec.Input.Manifests = append(runningCfg.Spec.Input.Manifests, "configmap.yaml")
+
+	plugin := &Plugin{}
+
+	// K8S_SYNC adds the label of the primary variant to all manifests, including the VirtualService.
+	status := plugin.executeK8sSyncStage(ctx, newInput("K8S_SYNC", ``, sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      running,
+		CommitHash:                "0123456789",
+		ApplicationConfig:         runningCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}), deployTargets)
+	require.Equal(t, sdk.StageStatusSuccess, status)
+
+	configMapRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}
+	_, err := dynamicClient.Resource(configMapRes).Namespace("default").Get(ctx, "removed-from-git", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	status = plugin.executeK8sPrimaryRolloutStage(ctx, newInput("K8S_PRIMARY_ROLLOUT", `{"prune":true}`, sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      target,
+		CommitHash:                "0012345678",
+		ApplicationConfig:         targetCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}), deployTargets)
+	require.Equal(t, sdk.StageStatusSuccess, status)
+
+	// The VirtualService is still defined in Git, although the stage doesn't apply it.
+	verifyVirtualServiceRouting(t, dynamicClient, "traffic-test-vs-primary", []expectedRoute{
+		{
+			host:   "traffic-test",
+			subset: "primary",
+			weight: 100,
+		},
+	})
+
+	_, err = dynamicClient.Resource(configMapRes).Namespace("default").Get(ctx, "removed-from-git", metav1.GetOptions{})
+	require.Truef(t, apierrors.IsNotFound(err), "expected error to be NotFound, but got %v", err)
+}
+
 func TestPlugin_executeK8sPrimaryRolloutStage_withIstioNoVirtualService(t *testing.T) {
 	t.Parallel()
 
