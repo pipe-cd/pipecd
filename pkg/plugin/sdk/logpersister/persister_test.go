@@ -17,6 +17,7 @@ package logpersister
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -88,4 +89,36 @@ func TestPersister(t *testing.T) {
 	require.Equal(t, 0, apiClient.NumberOfReportStageLogs())
 	require.Equal(t, 0, apiClient.NumberOfReportStageLogsFromLastCheckpoint())
 	assert.Equal(t, 1, num)
+}
+
+// slowAPIClient takes a while to save logs, and fails if the context is cancelled in the meantime.
+type slowAPIClient struct {
+	fakeAPIClient
+	savedBlocks atomic.Uint32
+}
+
+func (c *slowAPIClient) ReportStageLogsFromLastCheckpoint(ctx context.Context, in *service.ReportStageLogsFromLastCheckpointRequest, _ ...grpc.CallOption) (*service.ReportStageLogsFromLastCheckpointResponse, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(50 * time.Millisecond):
+		c.savedBlocks.Add(uint32(len(in.Blocks)))
+		return &service.ReportStageLogsFromLastCheckpointResponse{}, nil
+	}
+}
+
+func TestPersister_Run_flushesLogsBeforeStopping(t *testing.T) {
+	t.Parallel()
+
+	apiClient := &slowAPIClient{}
+	p := NewPersister(apiClient, zap.NewNop())
+	p.StageLogPersister("deployment-1", "stage-1").Info("log-1")
+	p.StageLogPersister("deployment-2", "stage-2").Info("log-2")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.NoError(t, p.Run(ctx))
+
+	// The plugin exits right after Run returns, so all logs must have been sent by then.
+	assert.Equal(t, uint32(2), apiClient.savedBlocks.Load())
 }
