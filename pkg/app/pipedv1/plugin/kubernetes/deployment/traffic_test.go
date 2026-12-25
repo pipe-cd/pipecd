@@ -1873,3 +1873,250 @@ func verifyVirtualServiceEditableRoutes(t *testing.T, dynamicClient dynamic.Inte
 	webDestination := webRoutes[0].(map[string]any)["destination"].(map[string]any)
 	assert.Equal(t, "primary", webDestination["subset"], "web-route should still point to primary only")
 }
+
+func Test_generateVirtualServiceManifest_httpRoutes(t *testing.T) {
+	t.Parallel()
+
+	const header = `
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: web
+spec:
+  hosts: [shop.example.com]
+  http:
+`
+	variantLabel := kubeconfig.KubernetesVariantLabel{
+		Key:           "pipecd.dev/variant",
+		PrimaryValue:  "primary",
+		CanaryValue:   "canary",
+		BaselineValue: "baseline",
+	}
+
+	tests := []struct {
+		name            string
+		http            string
+		host            string
+		editableRoutes  []string
+		canaryPercent   int32
+		baselinePercent int32
+		want            string
+		wantErr         string
+	}{
+		{
+			name: "route to another service without a weight is left as it is",
+			http: `
+  - name: api
+    match: [{uri: {prefix: /api}}]
+    route:
+    - destination: {host: api}
+  - name: web
+    route:
+    - destination: {host: web, subset: primary}
+`,
+			host:          "web",
+			canaryPercent: 20,
+			want: `
+  - name: api
+    match: [{uri: {prefix: /api}}]
+    route:
+    - destination: {host: api}
+  - name: web
+    route:
+    - {destination: {host: web, subset: primary}, weight: 80}
+    - {destination: {host: web, subset: canary}, weight: 20}
+`,
+		},
+		{
+			name: "routes to several other services are left as they are",
+			http: `
+  - name: api
+    route:
+    - {destination: {host: api-v1}, weight: 90}
+    - {destination: {host: api-v2}, weight: 10}
+  - name: web
+    route:
+    - destination: {host: web, subset: primary}
+`,
+			host:          "web",
+			canaryPercent: 100,
+			want: `
+  - name: api
+    route:
+    - {destination: {host: api-v1}, weight: 90}
+    - {destination: {host: api-v2}, weight: 10}
+  - name: web
+    route:
+    - {destination: {host: web, subset: primary}}
+    - {destination: {host: web, subset: canary}, weight: 100}
+`,
+		},
+		{
+			name: "redirect and direct response get no route",
+			http: `
+  - name: https
+    match: [{port: 80}]
+    redirect: {scheme: https}
+  - name: closed
+    match: [{uri: {prefix: /admin}}]
+    directResponse: {status: 403}
+  - name: web
+    route:
+    - destination: {host: web, subset: primary}
+`,
+			host:          "web",
+			canaryPercent: 20,
+			want: `
+  - name: https
+    match: [{port: 80}]
+    redirect: {scheme: https}
+  - name: closed
+    match: [{uri: {prefix: /admin}}]
+    directResponse: {status: 403}
+  - name: web
+    route:
+    - {destination: {host: web, subset: primary}, weight: 80}
+    - {destination: {host: web, subset: canary}, weight: 20}
+`,
+		},
+		{
+			name: "port and headers are kept for every variant",
+			http: `
+  - route:
+    - destination: {host: web, subset: primary, port: {number: 8080}}
+      headers: {response: {set: {x-frame-options: DENY}}}
+`,
+			host:            "web",
+			canaryPercent:   20,
+			baselinePercent: 10,
+			want: `
+  - route:
+    - destination: {host: web, subset: primary, port: {number: 8080}}
+      headers: {response: {set: {x-frame-options: DENY}}}
+      weight: 70
+    - destination: {host: web, subset: canary, port: {number: 8080}}
+      headers: {response: {set: {x-frame-options: DENY}}}
+      weight: 20
+    - destination: {host: web, subset: baseline, port: {number: 8080}}
+      headers: {response: {set: {x-frame-options: DENY}}}
+      weight: 10
+`,
+		},
+		{
+			name: "a variant that is in the manifest keeps its own headers",
+			http: `
+  - route:
+    - destination: {host: web, subset: canary, port: {number: 8080}}
+      headers: {response: {set: {x-variant: canary}}}
+      weight: 0
+    - destination: {host: web, subset: primary, port: {number: 8080}}
+      weight: 100
+`,
+			host:            "web",
+			canaryPercent:   20,
+			baselinePercent: 10,
+			want: `
+  - route:
+    - destination: {host: web, subset: primary, port: {number: 8080}}
+      weight: 70
+    - destination: {host: web, subset: canary, port: {number: 8080}}
+      headers: {response: {set: {x-variant: canary}}}
+      weight: 20
+    - destination: {host: web, subset: baseline, port: {number: 8080}}
+      weight: 10
+`,
+		},
+		{
+			name: "a destination without a subset is the primary one, wherever it is",
+			http: `
+  - route:
+    - destination: {host: web, subset: canary, port: {number: 9090}}
+      headers: {response: {set: {x-variant: canary}}}
+      weight: 0
+    - destination: {host: web, port: {number: 8080}}
+      weight: 100
+`,
+			host:            "web",
+			canaryPercent:   20,
+			baselinePercent: 10,
+			want: `
+  - route:
+    - destination: {host: web, subset: primary, port: {number: 8080}}
+      weight: 70
+    - destination: {host: web, subset: canary, port: {number: 9090}}
+      headers: {response: {set: {x-variant: canary}}}
+      weight: 20
+    - destination: {host: web, subset: baseline, port: {number: 8080}}
+      weight: 10
+`,
+		},
+		{
+			name: "port is kept when the manifest has no subset",
+			http: `
+  - route:
+    - destination: {host: web, port: {number: 8080}}
+`,
+			host: "web",
+			want: `
+  - route:
+    - {destination: {host: web, subset: primary, port: {number: 8080}}, weight: 100}
+`,
+		},
+		{
+			name: "no route sends traffic to the host",
+			http: `
+  - route:
+    - destination: {host: web.default.svc.cluster.local, subset: primary}
+`,
+			host:          "web",
+			canaryPercent: 20,
+			wantErr:       `no editable HTTP route sends traffic to host "web"`,
+		},
+		{
+			name: "the route to the host is not editable",
+			http: `
+  - name: api
+    route:
+    - destination: {host: api}
+  - name: web
+    route:
+    - destination: {host: web, subset: primary}
+`,
+			host:           "web",
+			editableRoutes: []string{"api"},
+			canaryPercent:  20,
+			wantErr:        `no editable HTTP route sends traffic to host "web"`,
+		},
+		{
+			name: "empty host and a route without a destination",
+			http: `
+  - route:
+    - weight: 100
+`,
+			host:          "",
+			canaryPercent: 20,
+			wantErr:       `no editable HTTP route sends traffic to host ""`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			manifests, err := provider.ParseManifests(header + tt.http)
+			require.NoError(t, err)
+			require.Len(t, manifests, 1)
+
+			got, err := generateVirtualServiceManifest(manifests[0], tt.host, tt.editableRoutes, variantLabel, tt.canaryPercent, tt.baselinePercent, logpersistertest.NewTestLogPersister(t))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+
+			gotYAML, err := got.YamlBytes()
+			require.NoError(t, err)
+			assert.YAMLEq(t, header+tt.want, string(gotYAML))
+		})
+	}
+}
