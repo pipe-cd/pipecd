@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simple
+spec:
+  replicas: 10
+  selector:
+    matchLabels:
+      app: simple
+  template:
+    metadata:
+      labels:
+        app: simple
+    spec:
+      containers:
+      - args:
+        - server
+        image: gcr.io/pipecd/helloworld:v0.1.0-73-ge191187
+        name: helloworld
+        volumeMounts:
+        - mountPath: /etc/pipecd-config
+          name: config
+        resources: {}
+      volumes:
+      - name: config
+        projected:
+          sources:
+          - configMap:
+              name: configmap-name-1
+          - configMap:
+              name: configmap-name-2
+          - secret:
+              name: secret-name-1
+          - secret:
+              name: secret-name-2
+          - serviceAccountToken:
+              path: token
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simple-canary
+  annotations:
+    pipecd.dev/resource-key: apps:Deployment::simple-canary
+spec:
+  replicas: 9
+  selector:
+    matchLabels:
+      app: simple
+      pipecd.dev/variant: canary-variant
+  strategy: {}
+  template:
+    metadata:
+      labels:
+        app: simple
+        pipecd.dev/variant: canary-variant
+    spec:
+      containers:
+      - args:
+        - server
+        image: gcr.io/pipecd/helloworld:v0.1.0-73-ge191187
+        name: helloworld
+        volumeMounts:
+        - mountPath: /etc/pipecd-config
+          name: config
+        resources: {}
+      volumes:
+      - name: config
+        projected:
+          sources:
+          - configMap:
+              name: configmap-name-1
+          - configMap:
+              name: configmap-name-2-canary
+          - secret:
+              name: secret-name-1-canary
+          - secret:
+              name: secret-name-2
+          - serviceAccountToken:
+              path: token
+status: {}
