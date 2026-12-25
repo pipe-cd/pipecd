@@ -191,3 +191,14 @@ func (c *ApplicationConfig[Spec]) HasStage(name string) bool {
 	}
 	return false
 }
+
+// DriftDetectionIgnoreFields returns the list of fields to be ignored while detecting drift,
+// which is configured at spec.driftDetection.ignoreFields in the application config.
+// Each item is in the form of 'apiVersion:kind:namespace:name#fieldPath'.
+// It returns nil if the drift detection is not configured.
+func (c *ApplicationConfig[Spec]) DriftDetectionIgnoreFields() []string {
+	if c == nil || c.commonSpec == nil || c.commonSpec.DriftDetection == nil {
+		return nil
+	}
+	return c.commonSpec.DriftDetection.IgnoreFields
+}
