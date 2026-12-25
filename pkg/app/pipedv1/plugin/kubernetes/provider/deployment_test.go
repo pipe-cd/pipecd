@@ -239,6 +239,52 @@ spec:
 				"init-configmap-1",
 			},
 		},
+		{
+			name: "configmaps in a projected volume",
+			manifest: `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: projected-config
+spec:
+  selector:
+    matchLabels:
+      app: projected-config
+  template:
+    metadata:
+      labels:
+        app: projected-config
+    spec:
+      containers:
+        - name: helloworld
+          image: gcr.io/pipecd/helloworld:v0.5.0
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pipecd-config
+              readOnly: true
+      volumes:
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: projected-configmap-1
+              - secret:
+                  name: projected-secret-1
+              - downwardAPI:
+                  items:
+                    - path: labels
+                      fieldRef:
+                        fieldPath: metadata.labels
+              - configMap:
+                  name: projected-configmap-2
+              - serviceAccountToken:
+                  path: token
+`,
+			expected: []string{
+				"projected-configmap-1",
+				"projected-configmap-2",
+			},
+		},
 	}
 
 	for _, tc := range testcases {
@@ -402,6 +448,48 @@ spec:
 				"init-secret-1",
 				"secret-1",
 				"secret-2",
+			},
+		},
+		{
+			name: "secrets in a projected volume",
+			manifest: `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: projected-config
+spec:
+  selector:
+    matchLabels:
+      app: projected-config
+  template:
+    metadata:
+      labels:
+        app: projected-config
+    spec:
+      containers:
+        - name: helloworld
+          image: gcr.io/pipecd/helloworld:v0.5.0
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pipecd-config
+              readOnly: true
+      volumes:
+        - name: config
+          projected:
+            sources:
+              - secret:
+                  name: projected-secret-1
+              - configMap:
+                  name: projected-configmap-1
+              - secret:
+                  name: projected-secret-2
+                  items:
+                    - key: password
+                      path: password
+`,
+			expected: []string{
+				"projected-secret-1",
+				"projected-secret-2",
 			},
 		},
 	}

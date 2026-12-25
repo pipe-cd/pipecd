@@ -332,6 +332,107 @@ data:
   one: "MQ=="
 `,
 		},
+		{
+			name: "config in a projected volume",
+			manifests: `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: canary-by-projected-config-change
+  labels:
+    app: canary-by-projected-config-change
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: canary-by-projected-config-change
+  template:
+    metadata:
+      labels:
+        app: canary-by-projected-config-change
+    spec:
+      containers:
+        - name: helloworld
+          image: gcr.io/pipecd/helloworld:v0.5.0
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pipecd-config
+              readOnly: true
+      volumes:
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: canary-by-projected-config-change
+              - secret:
+                  name: canary-by-projected-config-change
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canary-by-projected-config-change
+data:
+  two: "2"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: canary-by-projected-config-change
+type: Opaque
+data:
+  password: cGFzc3dvcmQ=
+`,
+			expected: `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: canary-by-projected-config-change
+  labels:
+    app: canary-by-projected-config-change
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: canary-by-projected-config-change
+  template:
+    metadata:
+      labels:
+        app: canary-by-projected-config-change
+      annotations:
+        pipecd.dev/config-hash: bdkhtg8f96
+    spec:
+      containers:
+        - name: helloworld
+          image: gcr.io/pipecd/helloworld:v0.5.0
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pipecd-config
+              readOnly: true
+      volumes:
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: canary-by-projected-config-change
+              - secret:
+                  name: canary-by-projected-config-change
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canary-by-projected-config-change
+data:
+  two: "2"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: canary-by-projected-config-change
+type: Opaque
+data:
+  password: cGFzc3dvcmQ=
+`,
+		},
 	}
 
 	for _, tc := range testcases {
