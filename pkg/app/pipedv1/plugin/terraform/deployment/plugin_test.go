@@ -19,7 +19,10 @@ import (
 	"testing"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+	"github.com/pipe-cd/piped-plugin-sdk-go/logpersister/logpersistertest"
+	"github.com/pipe-cd/piped-plugin-sdk-go/toolregistry/toolregistrytest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/terraform/config"
@@ -305,6 +308,29 @@ func TestPlugin_DetermineVersions(t *testing.T) {
 				assert.NoError(t, err)
 				assert.Equal(t, tc.want, got.Versions)
 			}
+		})
+	}
+}
+
+func TestPlugin_ExecuteStage_NoDeployTarget(t *testing.T) {
+	t.Parallel()
+
+	for _, stage := range []string{stagePlan, stageApply, stageRollback} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+
+			p := &Plugin{}
+			got, err := p.ExecuteStage(context.Background(), nil, nil, &sdk.ExecuteStageInput[config.ApplicationConfigSpec]{
+				Request: sdk.ExecuteStageRequest[config.ApplicationConfigSpec]{
+					StageName: stage,
+				},
+				Client: sdk.NewClient(nil, "terraform", "app-id", "stage-id", logpersistertest.NewTestLogPersister(t), toolregistrytest.NewTestToolRegistry(t)),
+				Logger: zap.NewNop(),
+			})
+
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			assert.Equal(t, sdk.StageStatusFailure, got.Status)
 		})
 	}
 }

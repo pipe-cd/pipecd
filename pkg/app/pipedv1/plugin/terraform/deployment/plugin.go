@@ -127,6 +127,13 @@ func (p *Plugin) DetermineVersions(ctx context.Context, _ *sdk.ConfigNone, input
 
 // ExecuteStage implements sdk.DeploymentPlugin.
 func (p *Plugin) ExecuteStage(ctx context.Context, _ *sdk.ConfigNone, dts []*sdk.DeployTarget[config.DeployTargetConfig], input *sdk.ExecuteStageInput[config.ApplicationConfigSpec]) (*sdk.ExecuteStageResponse, error) {
+	// Every stage uses the first (and only allowed) deploy target. Without one,
+	// indexing dts below would panic and take the whole plugin process down.
+	if len(dts) == 0 {
+		input.Client.LogPersister().Error("No deploy target was found")
+		return &sdk.ExecuteStageResponse{Status: sdk.StageStatusFailure}, nil
+	}
+
 	switch input.Request.StageName {
 	case stagePlan:
 		return &sdk.ExecuteStageResponse{

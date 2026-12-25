@@ -71,6 +71,13 @@ func (p *ECSPlugin) ExecuteStage(
 	deployTargets []*sdk.DeployTarget[ecsconfig.ECSDeployTargetConfig],
 	input *sdk.ExecuteStageInput[ecsconfig.ECSApplicationSpec],
 ) (*sdk.ExecuteStageResponse, error) {
+	// Every stage uses the first deploy target. Without one, indexing deployTargets
+	// below would panic and take the whole plugin process down.
+	if len(deployTargets) == 0 {
+		input.Client.LogPersister().Error("No deploy target was found")
+		return &sdk.ExecuteStageResponse{Status: sdk.StageStatusFailure}, nil
+	}
+
 	// Rollout, canary and traffic routing stages are EXTERNAL-controller-only: with the ECS controller,
 	// AWS performs the rollout. The controller is declared in the service definition, which is unknown
 	// when the pipeline is built, so these stages are rejected here at execution time.
