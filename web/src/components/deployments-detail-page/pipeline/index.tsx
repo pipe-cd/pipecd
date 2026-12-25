@@ -123,6 +123,7 @@ const LARGE_STAGE_NAMES = ["WAIT_APPROVAL", "K8S_TRAFFIC_ROUTING"];
 export interface PipelineProps {
   deployment: Deployment.AsObject | undefined;
   activeStageInfo?: ActiveStageInfo;
+  defaultActiveStageId?: string;
   changeActiveStage: (info: ActiveStageInfo) => void;
 }
 
@@ -163,6 +164,7 @@ const findDisplayMetadataText = (
 export const Pipeline: FC<PipelineProps> = memo(function Pipeline({
   deployment,
   activeStageInfo,
+  defaultActiveStageId,
   changeActiveStage: changeActiveStage,
 }) {
   const [approveTargetId, setApproveTargetId] = useState<string | null>(null);
@@ -289,6 +291,9 @@ export const Pipeline: FC<PipelineProps> = memo(function Pipeline({
                         id={stage.id}
                         name={stage.name}
                         onClick={() => {
+                          if (stage.id === defaultActiveStageId) {
+                            handleOnClickStage(stage.id, stage.name);
+                          }
                           setApproveTargetId(stage.id);
                         }}
                         active={isActive}
