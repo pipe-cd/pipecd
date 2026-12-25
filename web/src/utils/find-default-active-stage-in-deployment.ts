@@ -1,10 +1,7 @@
 import { Stage } from "~/types/deployment";
+import { PIPED_VERSION } from "~/types/piped";
+import { getPipedDeploymentVersion } from "~/utils/common";
 import { Deployment, StageStatus } from "~~/model/deployment_pb";
-
-enum PIPED_VERSION {
-  V0 = "v0",
-  V1 = "v1",
-}
 
 // Find stage that is running or latest
 export const findDefaultActiveStageInDeployment = (
@@ -14,9 +11,7 @@ export const findDefaultActiveStageInDeployment = (
     return null;
   }
 
-  const pipedVersion = deployment.deployTargetsByPluginMap?.length
-    ? PIPED_VERSION.V1
-    : PIPED_VERSION.V0;
+  const pipedVersion = getPipedDeploymentVersion(deployment);
 
   const stages = deployment.stagesList.filter((stage) => {
     if (pipedVersion === PIPED_VERSION.V0) {
