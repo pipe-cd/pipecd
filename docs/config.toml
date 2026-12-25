@@ -128,10 +128,20 @@ no = 'Sorry to hear that. Please <a href="https://github.com/pipe-cd/pipecd/issu
 [params.links]
 # End user relevant links. These will show up on left side of footer and in the community page if you have one.
 [[params.links.user]]
-	name ="Twitter"
-	url = "https://twitter.com/pipecd_dev"
-	icon = "fab fa-twitter"
-        desc = "Follow us on Twitter to get the latest news!"
+	name = "X"
+	url = "https://x.com/pipecd_dev"
+	icon = "fab fa-x-twitter"
+        desc = "Follow us on X to get the latest news!"
+[[params.links.user]]
+	name = "LinkedIn"
+	url = "https://www.linkedin.com/company/pipecd/"
+	icon = "fab fa-linkedin"
+        desc = "Follow us on LinkedIn for project updates"
+[[params.links.user]]
+	name = "YouTube"
+	url = "https://www.youtube.com/@pipe-cd"
+	icon = "fab fa-youtube"
+        desc = "Watch demos and community meeting recordings"
 [[params.links.user]]
 	name = "Stack Overflow"
 	url = "https://stackoverflow.com/questions/tagged/pipecd"
