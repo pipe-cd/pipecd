@@ -316,6 +316,34 @@ spec:
 `),
 		},
 		{
+			name:     "the whole regex is the capturing group",
+			path:     "testdata/kustomization.yaml",
+			regex:    "(v[0-9].[0-9].[0-9])",
+			newValue: "v0.2.0",
+			want: []byte(`images:
+- name: gcr.io/pipecd/foo
+  newTag: v0.2.0
+`),
+		},
+		{
+			name:         "the whole regex is the capturing group and the file is up-to-date",
+			path:         "testdata/kustomization.yaml",
+			regex:        "(v[0-9].[0-9].[0-9])",
+			newValue:     "v0.1.0",
+			want:         nil,
+			wantUpToDate: true,
+		},
+		{
+			name:     "the whole regex is a capturing group with a nested group",
+			path:     "testdata/kustomization.yaml",
+			regex:    "((v)[0-9].[0-9].[0-9])",
+			newValue: "v0.2.0",
+			want: []byte(`images:
+- name: gcr.io/pipecd/foo
+  newTag: v0.2.0
+`),
+		},
+		{
 			name:     "capturing group after a nested group that does not match",
 			path:     "testdata/kustomization.yaml",
 			regex:    "newTag: (?:(x)|v)([0-9].[0-9].[0-9])",
