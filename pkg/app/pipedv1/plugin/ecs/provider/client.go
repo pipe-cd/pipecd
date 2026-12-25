@@ -140,10 +140,12 @@ func (c *client) ModifyListeners(ctx context.Context, listenerArns []string, rou
 
 		for _, rule := range describeRulesOutput.Rules {
 			modifiedActions := make([]elbtypes.Action, 0, len(rule.Actions))
+			matched := false
 			for _, action := range rule.Actions {
 				if action.Type == elbtypes.ActionTypeEnumForward &&
 					action.ForwardConfig != nil &&
 					routingTrafficCfg.hasSameTargets(action.ForwardConfig.TargetGroups) {
+					matched = true
 					modifiedActions = append(modifiedActions, elbtypes.Action{
 						Type:  elbtypes.ActionTypeEnumForward,
 						Order: action.Order,
@@ -163,6 +165,10 @@ func (c *client) ModifyListeners(ctx context.Context, listenerArns []string, rou
 				} else {
 					modifiedActions = append(modifiedActions, action)
 				}
+			}
+
+			if !matched {
+				continue
 			}
 
 			if aws.ToBool(rule.IsDefault) {
