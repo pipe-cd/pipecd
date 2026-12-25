@@ -67,3 +67,32 @@ func TestSyncApplicationRequestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestListStageLogsRequestValidate(t *testing.T) {
+	testcases := []struct {
+		name    string
+		req     *ListStageLogsRequest
+		wantErr bool
+	}{
+		{
+			name: "valid: only deployment id",
+			req:  &ListStageLogsRequest{DeploymentId: "deployment-1"},
+		},
+		{
+			name: "valid: stage id and tail",
+			req:  &ListStageLogsRequest{DeploymentId: "deployment-1", StageId: "stage-1", Tail: 10},
+		},
+		{
+			name:    "invalid: negative tail",
+			req:     &ListStageLogsRequest{DeploymentId: "deployment-1", Tail: -1},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.req.Validate()
+			assert.Equal(t, tc.wantErr, err != nil)
+		})
+	}
+}
