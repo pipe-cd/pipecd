@@ -620,7 +620,7 @@ The UI displays the ECS resources as a hierarchy. The structure depends on the d
 
 **EXTERNAL controller** (required by this plugin for canary/blue-green):
 
-```
+```text
 ECS:Service
 └── ECS:TaskSet  (one per variant: PRIMARY, CANARY, etc.)
     └── ECS:Task
