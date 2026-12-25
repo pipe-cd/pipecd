@@ -77,9 +77,17 @@ func (c *restorePiped) run(ctx context.Context, input cli.Input) error {
 	}
 	defer cli.Close()
 
-	mappings, _, err := registerPipeds(ctx, cli, data.Pipeds, input.Logger)
-	if err != nil {
-		return fmt.Errorf("failed to register pipeds: %w", err)
+	mappings, _, registerErr := registerPipeds(ctx, cli, data.Pipeds, input.Logger)
+	if registerErr != nil {
+		registerErr = fmt.Errorf("failed to register pipeds: %w", registerErr)
+		if len(mappings) == 0 {
+			return registerErr
+		}
+		// Some pipeds already exist on the control plane, so their new IDs and keys must be saved.
+		input.Logger.Error("Failed to register all pipeds, writing the mappings of the ones registered so far",
+			zap.Error(registerErr),
+			zap.Int("pipeds-registered", len(mappings)),
+		)
 	}
 
 	result := &RestoreResult{
@@ -87,6 +95,9 @@ func (c *restorePiped) run(ctx context.Context, input cli.Input) error {
 	}
 	if err := writeMappingOutput(c.outputFile, result, input.Logger); err != nil {
 		return fmt.Errorf("failed to write output: %w", err)
+	}
+	if registerErr != nil {
+		return registerErr
 	}
 
 	input.Logger.Info("Piped restore completed. Update each piped config with the new ID and key, then restart the piped agents before running 'restore application'.",
@@ -109,6 +120,7 @@ func readBackupFile(path string) (*BackupData, error) {
 }
 
 // registerPipeds calls RegisterPiped for each piped in the backup and returns the ID mapping.
+// If a registration fails, it returns the mappings of the pipeds registered so far together with the error.
 func registerPipeds(ctx context.Context, cli apiservice.Client, pipeds []*model.Piped, logger *zap.Logger) ([]PipedMapping, map[string]string, error) {
 	mappings := make([]PipedMapping, 0, len(pipeds))
 	pipedIDMap := make(map[string]string, len(pipeds))
@@ -119,7 +131,7 @@ func registerPipeds(ctx context.Context, cli apiservice.Client, pipeds []*model.
 			Desc: p.Desc,
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to register piped %q (%s): %w", p.Name, p.Id, err)
+			return mappings, pipedIDMap, fmt.Errorf("failed to register piped %q (%s): %w", p.Name, p.Id, err)
 		}
 
 		mappings = append(mappings, PipedMapping{
