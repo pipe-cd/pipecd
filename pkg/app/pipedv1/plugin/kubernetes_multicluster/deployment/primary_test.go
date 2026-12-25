@@ -438,3 +438,88 @@ func TestPlugin_executeK8sMultiPrimaryRolloutStage_WithPrune_ManualPreCreate(t *
 	require.Error(t, err)
 	assert.True(t, apierrors.IsNotFound(err), "expected stale deployment to be pruned, but got: %v", err)
 }
+
+func TestPlugin_executeK8sMultiPrimaryRolloutStage_Istio(t *testing.T) {
+	t.Parallel()
+
+	const vsName = "traffic-test-vs"
+
+	newInput := func(t *testing.T, testdataDir, stageName, stageCfg string) *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec] {
+		t.Helper()
+		dir := filepath.Join("testdata", testdataDir)
+		return &sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec]{
+			Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
+				StageName:   stageName,
+				StageConfig: []byte(stageCfg),
+				TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+					ApplicationDirectory:      dir,
+					CommitHash:                "0012345678",
+					ApplicationConfig:         sdk.LoadApplicationConfigForTest[kubeconfig.KubernetesApplicationSpec](t, filepath.Join(dir, "app.pipecd.yaml"), "kubernetes_multicluster"),
+					ApplicationConfigFilename: "app.pipecd.yaml",
+				},
+				Deployment: sdk.Deployment{
+					PipedID:       "piped-id",
+					ApplicationID: "app-id",
+				},
+			},
+			Client: sdk.NewClient(nil, "kubernetes_multicluster", "app-id", "stage-id", logpersistertest.NewTestLogPersister(t), toolregistrytest.NewTestToolRegistry(t)),
+			Logger: zaptest.NewLogger(t),
+		}
+	}
+
+	t.Run("keep the traffic split", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+		dts := []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]{{Name: "default", Config: *dtConfig}}
+		installIstioCRDs(t, dtConfig)
+		applyManifestsByMultiSync(t, ctx, "traffic_routing_istio", dtConfig)
+
+		plugin := &Plugin{}
+		status, _ := plugin.executeK8sMultiTrafficRoutingStage(ctx, newInput(t, "traffic_routing_istio", StageK8sMultiTrafficRouting, `{"canary": 30}`), dts)
+		require.Equal(t, sdk.StageStatusSuccess, status)
+
+		status, _ = plugin.executeK8sMultiPrimaryRolloutStage(ctx, newInput(t, "traffic_routing_istio", StageK8sMultiPrimaryRollout, `{}`), dts)
+		require.Equal(t, sdk.StageStatusSuccess, status)
+
+		verifyVirtualServiceRouting(t, dynamicClient, vsName, []expectedRoute{
+			{host: "traffic-test", subset: "primary", weight: 70},
+			{host: "traffic-test", subset: "canary", weight: 30},
+		})
+
+		// The other manifests should still be applied.
+		deployment, err := dynamicClient.Resource(schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}).Namespace("default").Get(ctx, "traffic-test", metav1.GetOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, "0012345678", deployment.GetAnnotations()["pipecd.dev/commit-hash"])
+	})
+
+	t.Run("do not prune the VirtualService", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+		dts := []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]{{Name: "default", Config: *dtConfig}}
+		installIstioCRDs(t, dtConfig)
+		applyManifestsByMultiSync(t, ctx, "traffic_routing_istio", dtConfig)
+
+		plugin := &Plugin{}
+		status, _ := plugin.executeK8sMultiPrimaryRolloutStage(ctx, newInput(t, "traffic_routing_istio", StageK8sMultiPrimaryRollout, `{"prune": true}`), dts)
+		require.Equal(t, sdk.StageStatusSuccess, status)
+
+		verifyVirtualServiceRouting(t, dynamicClient, vsName, []expectedRoute{
+			{host: "traffic-test", subset: "primary", weight: 100},
+		})
+	})
+
+	t.Run("fail when there is no VirtualService", func(t *testing.T) {
+		t.Parallel()
+
+		dtConfig, _ := setupTestDeployTargetConfigAndDynamicClient(t)
+		dts := []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]{{Name: "default", Config: *dtConfig}}
+
+		plugin := &Plugin{}
+		status, _ := plugin.executeK8sMultiPrimaryRolloutStage(t.Context(), newInput(t, "traffic_routing_istio_no_virtualservice", StageK8sMultiPrimaryRollout, `{}`), dts)
+		assert.Equal(t, sdk.StageStatusFailure, status)
+	})
+}
