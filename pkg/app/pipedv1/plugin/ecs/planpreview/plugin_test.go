@@ -16,6 +16,9 @@ package planpreview
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
@@ -145,4 +148,29 @@ func TestPlugin_GetPlanPreview(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlugin_GetPlanPreviewServiceClusterChange(t *testing.T) {
+	dir := t.TempDir()
+	entries, err := os.ReadDir(runningDir)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(runningDir, entry.Name()))
+		require.NoError(t, err)
+		if entry.Name() == "servicedef.yaml" {
+			updated := strings.Replace(string(data), "cluster/pipecd-test", "cluster/pipecd-other", 1)
+			require.NotEqual(t, string(data), updated)
+			data = []byte(updated)
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644))
+	}
+
+	p := &Plugin{}
+	resp, err := p.GetPlanPreview(context.Background(), nil, deployTargets(t), makeInput(t, dir, runningDir))
+	require.NoError(t, err)
+	require.Len(t, resp.Results, 1)
+	result := resp.Results[0]
+	assert.False(t, result.NoChange)
+	assert.Equal(t, "service definition changed", result.Summary)
+	assert.Contains(t, string(result.Details), "cluster/pipecd-other")
 }
