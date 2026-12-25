@@ -56,6 +56,7 @@ func Test_metricsAnalyzer_analyzeWithThreshold(t *testing.T) {
 		metricsAnalyzer *metricsAnalyzer
 		want            bool
 		wantErr         bool
+		wantErrMsg      string
 	}{
 		{
 			name: "no expected field given",
@@ -67,8 +68,24 @@ func Test_metricsAnalyzer_analyzeWithThreshold(t *testing.T) {
 				},
 				provider: &fakeMetricsProvider{},
 			},
-			want:    false,
-			wantErr: true,
+			want:       false,
+			wantErr:    true,
+			wantErrMsg: "expected range is undefined",
+		},
+		{
+			name: "min greater than max",
+			metricsAnalyzer: &metricsAnalyzer{
+				id: "id",
+				cfg: config.AnalysisMetrics{
+					Provider: "provider",
+					Query:    "query",
+					Expected: config.AnalysisExpected{Min: floatToPointer(2), Max: floatToPointer(1)},
+				},
+				provider: &fakeMetricsProvider{},
+			},
+			want:       false,
+			wantErr:    true,
+			wantErrMsg: "min (2) is greater than max (1)",
 		},
 		{
 			name: "query failed",
@@ -133,6 +150,9 @@ func Test_metricsAnalyzer_analyzeWithThreshold(t *testing.T) {
 			tc.metricsAnalyzer.logPersister = &fakeLogPersister{}
 			got, err := tc.metricsAnalyzer.analyzeWithThreshold(context.Background())
 			assert.Equal(t, tc.wantErr, err != nil)
+			if tc.wantErrMsg != "" {
+				assert.ErrorContains(t, err, tc.wantErrMsg)
+			}
 			assert.Equal(t, tc.want, got)
 		})
 	}
