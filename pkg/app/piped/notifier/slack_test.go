@@ -14,7 +14,10 @@
 
 package notifier
 
-import "testing"
+import (
+	"testing"
+	"unicode/utf8"
+)
 
 func Test_getAccountsAsString(t *testing.T) {
 	t.Parallel()
@@ -84,6 +87,33 @@ func Test_getGroupsAsString(t *testing.T) {
 			got := getGroupsAsString(tt.groups)
 			if got != tt.want {
 				t.Errorf("getGroupsAsString(): got %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTruncateText(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		max  int
+		want string
+	}{
+		{name: "shorter than max", text: "deploy", max: 8, want: "deploy"},
+		{name: "ascii cut", text: "abcdefghij", max: 8, want: "abcdefgh..."},
+		{name: "multibyte under the character limit", text: "デプロイ", max: 8, want: "デプロイ"},
+		{name: "longer multibyte", text: "デプロイ設定を更新する", max: 8, want: "デプロイ設定を更..."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := truncateText(tt.text, tt.max)
+			if got != tt.want {
+				t.Errorf("truncateText() = %q, want %q", got, tt.want)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("truncateText() = %q is not valid UTF-8", got)
 			}
 		})
 	}
