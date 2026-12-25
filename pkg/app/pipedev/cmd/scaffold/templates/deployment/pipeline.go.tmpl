@@ -1,0 +1,74 @@
+package deployment
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+
+	"{{.Module}}/config"
+)
+
+// BuildPipelineSyncStages implements sdk.DeploymentPlugin.
+func (p *Plugin) BuildPipelineSyncStages(ctx context.Context, _ *config.Config, input *sdk.BuildPipelineSyncStagesInput) (*sdk.BuildPipelineSyncStagesResponse, error) {
+	stages := make([]sdk.PipelineStage, 0, len(input.Request.Stages)+1)
+	for _, rs := range input.Request.Stages {
+		stages = append(stages, sdk.PipelineStage{
+			Index:              rs.Index,
+			Name:               rs.Name,
+			Rollback:           false,
+			Metadata:           map[string]string{},
+			AvailableOperation: sdk.ManualOperationNone,
+		})
+	}
+
+	if input.Request.Rollback {
+		if len(input.Request.Stages) == 0 {
+			return nil, errors.New("rollback requires at least one stage")
+		}
+		// Like the official plugins, the rollback stage takes the smallest index
+		// of the stages.
+		minIndex := slices.MinFunc(input.Request.Stages, func(a, b sdk.StageConfig) int {
+			return a.Index - b.Index
+		}).Index
+		stages = append(stages, sdk.PipelineStage{
+			Index:              minIndex,
+			Name:               {{.Rollback.ConstName}},
+			Rollback:           true,
+			Metadata:           map[string]string{},
+			AvailableOperation: sdk.ManualOperationNone,
+		})
+	}
+
+	return &sdk.BuildPipelineSyncStagesResponse{
+		Stages: stages,
+	}, nil
+}
+
+// BuildQuickSyncStages implements sdk.DeploymentPlugin.
+func (p *Plugin) BuildQuickSyncStages(ctx context.Context, _ *config.Config, input *sdk.BuildQuickSyncStagesInput) (*sdk.BuildQuickSyncStagesResponse, error) {
+	stages := []sdk.QuickSyncStage{
+		{
+			Name:               {{(index .Stages 0).ConstName}},
+			Description:        "Deploy the application",
+			Rollback:           false,
+			Metadata:           map[string]string{},
+			AvailableOperation: sdk.ManualOperationNone,
+		},
+	}
+
+	if input.Request.Rollback {
+		stages = append(stages, sdk.QuickSyncStage{
+			Name:               {{.Rollback.ConstName}},
+			Description:        "Roll back the deployment",
+			Rollback:           true,
+			Metadata:           map[string]string{},
+			AvailableOperation: sdk.ManualOperationNone,
+		})
+	}
+
+	return &sdk.BuildQuickSyncStagesResponse{
+		Stages: stages,
+	}, nil
+}
