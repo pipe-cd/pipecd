@@ -34,6 +34,14 @@ func (o waitApprovalStageOptions) validate() error {
 	if o.MinApproverNum < 1 {
 		return fmt.Errorf("minApproverNum %d should be greater than 0", o.MinApproverNum)
 	}
+	// Each approver is counted only once, so duplicated names must not be counted here either.
+	approvers := make(map[string]struct{}, len(o.Approvers))
+	for _, a := range o.Approvers {
+		approvers[a] = struct{}{}
+	}
+	if o.MinApproverNum > len(approvers) {
+		return fmt.Errorf("minApproverNum %d should not be greater than the number of unique approvers %d", o.MinApproverNum, len(approvers))
+	}
 	return nil
 }
 
