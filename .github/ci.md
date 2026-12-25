@@ -90,8 +90,8 @@ accessibility (markdownlint) and style (Vale). Run it locally with
 ---
 
 ### `first-time-contributor.yaml`
-**What it does:** Posts a welcome comment with helpful resources (contributing guide, DCO sign-off instructions, local check commands) for first-time contributors.  
-**When it runs:** After `pull-request-event.yaml` completes, for a pull request of a user with no previous pull requests in the repository.
+**What it does:** Posts a welcome comment for first-time issue authors and first-time pull request authors. The pull request welcome includes helpful resources (contributing guide, DCO sign-off instructions, local check commands).
+**When it runs:** For newly opened issues, and after `pull-request-event.yaml` completes for a pull request from a user with no previous pull requests in the repository.
 
 ---
 
