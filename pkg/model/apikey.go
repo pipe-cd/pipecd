@@ -58,7 +58,7 @@ func (k *APIKey) CompareKey(key string) error {
 		return errors.New("key was empty")
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(k.KeyHash), []byte(key)); err != nil {
-		return fmt.Errorf("wrong api key %s: %w", key, err)
+		return fmt.Errorf("wrong api key: %w", err)
 	}
 	return nil
 }
