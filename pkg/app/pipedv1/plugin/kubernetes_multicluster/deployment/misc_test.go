@@ -166,6 +166,123 @@ spec:
 
 }
 
+func TestGenerateVariantServiceManifests(t *testing.T) {
+	t.Parallel()
+
+	testcases := []struct {
+		name       string
+		inputYAML  string
+		variant    string
+		expectYAML string
+	}{
+		{
+			name: "fields that a ClusterIP service cannot have",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service
+  annotations:
+    service.beta.kubernetes.io/load-balancer-source-ranges: 10.0.0.0/8
+    example.com/team: web
+spec:
+  selector:
+    app: my-app
+  type: LoadBalancer
+  loadBalancerClass: example.com/internal
+  allocateLoadBalancerNodePorts: true
+  externalTrafficPolicy: Local
+  healthCheckNodePort: 32000
+  clusterIP: 10.0.0.50
+  clusterIPs:
+    - 10.0.0.50
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      nodePort: 30080
+    - name: https
+      port: 443
+      targetPort: 8443
+      nodePort: 30443
+`,
+			variant: "canary",
+			expectYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service-canary
+  annotations:
+    example.com/team: web
+    pipecd.dev/resource-key: :Service::my-service-canary
+spec:
+  selector:
+    app: my-app
+    pipecd.dev/variant: canary
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+    - name: https
+      port: 443
+      targetPort: 8443
+`,
+		},
+		{
+			name: "headless service stays headless",
+			inputYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service
+spec:
+  selector:
+    app: my-app
+  clusterIP: None
+  ports:
+    - port: 80
+`,
+			variant: "baseline",
+			expectYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-service-baseline
+  annotations:
+    pipecd.dev/resource-key: :Service::my-service-baseline
+spec:
+  selector:
+    app: my-app
+    pipecd.dev/variant: baseline
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 80
+`,
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			services, err := provider.ParseManifests(tc.inputYAML)
+			require.NoError(t, err)
+			got, err := generateVariantServiceManifests(services, "pipecd.dev/variant", tc.variant, tc.variant)
+			require.NoError(t, err)
+			expects, err := provider.ParseManifests(tc.expectYAML)
+			require.NoError(t, err)
+			require.Equal(t, len(expects), len(got))
+
+			for i := range expects {
+				var wantSvc, gotSvc corev1.Service
+				require.NoError(t, expects[i].ConvertToStructuredObject(&wantSvc))
+				require.NoError(t, got[i].ConvertToStructuredObject(&gotSvc))
+				assert.Equal(t, wantSvc, gotSvc)
+			}
+		})
+	}
+}
+
 func TestAddVariantLabelsAndAnnotations(t *testing.T) {
 	t.Parallel()
 
