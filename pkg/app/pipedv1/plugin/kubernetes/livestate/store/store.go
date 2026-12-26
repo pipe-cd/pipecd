@@ -23,7 +23,6 @@ import (
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/version"
 	"k8s.io/client-go/tools/clientcmd"
 
 	kubeconfig "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/config"
@@ -107,29 +106,16 @@ func (s *Store) WatchingResourceKinds(deployTargetName string) ([]schema.GroupVe
 // It is used to store the resources and to calculate the livestate of the application.
 type applicationResources struct {
 	deployTarget      string
-	managedResources  map[resourceID]provider.Manifest
-	dependedResources map[resourceID]provider.Manifest
+	managedResources  map[types.UID]provider.Manifest
+	dependedResources map[types.UID]provider.Manifest
 	mu                sync.RWMutex
-}
-
-// resourceID identifies a manifest in applicationResources.
-// The UID alone is not enough because the reflector watches every API version of a kind,
-// so the same object is reported once for each of them. For example, a HorizontalPodAutoscaler
-// is reported as both autoscaling/v1 and autoscaling/v2.
-type resourceID struct {
-	uid        types.UID
-	apiVersion string
-}
-
-func makeResourceID(resource provider.Manifest) resourceID {
-	return resourceID{uid: resource.UID(), apiVersion: resource.APIVersion()}
 }
 
 func newApplicationResources(deployTarget string) *applicationResources {
 	return &applicationResources{
 		deployTarget:      deployTarget,
-		managedResources:  make(map[resourceID]provider.Manifest),
-		dependedResources: make(map[resourceID]provider.Manifest),
+		managedResources:  make(map[types.UID]provider.Manifest),
+		dependedResources: make(map[types.UID]provider.Manifest),
 	}
 }
 
@@ -139,9 +125,9 @@ func (a *applicationResources) addResource(resource provider.Manifest) {
 	defer a.mu.Unlock()
 
 	if resource.IsManagedByPiped() {
-		a.managedResources[makeResourceID(resource)] = resource
+		a.managedResources[resource.UID()] = resource
 	} else {
-		a.dependedResources[makeResourceID(resource)] = resource
+		a.dependedResources[resource.UID()] = resource
 	}
 }
 
@@ -150,8 +136,8 @@ func (a *applicationResources) removeResource(resource provider.Manifest) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	delete(a.managedResources, makeResourceID(resource))
-	delete(a.dependedResources, makeResourceID(resource))
+	delete(a.managedResources, resource.UID())
+	delete(a.dependedResources, resource.UID())
 }
 
 // livestate returns the livestate of the application resources.
@@ -159,45 +145,29 @@ func (a *applicationResources) livestate() []provider.Manifest {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 
-	return append(selectAPIVersions(a.managedResources), selectAPIVersions(a.dependedResources)...)
+	managedResources := make([]provider.Manifest, 0, len(a.managedResources))
+	for _, resource := range a.managedResources {
+		managedResources = append(managedResources, resource)
+	}
+
+	dependedResources := make([]provider.Manifest, 0, len(a.dependedResources))
+	for _, resource := range a.dependedResources {
+		dependedResources = append(dependedResources, resource)
+	}
+
+	return append(managedResources, dependedResources...)
 }
 
 func (a *applicationResources) getManagedResources() []provider.Manifest {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 
-	return selectAPIVersions(a.managedResources)
-}
-
-// selectAPIVersions returns one manifest for each object, even if the object is stored in several API versions.
-func selectAPIVersions(resources map[resourceID]provider.Manifest) []provider.Manifest {
-	selected := make(map[types.UID]provider.Manifest, len(resources))
-	for id, resource := range resources {
-		if current, ok := selected[id.uid]; !ok || isPreferredAPIVersion(resource, current) {
-			selected[id.uid] = resource
-		}
+	resources := make([]provider.Manifest, 0, len(a.managedResources))
+	for _, resource := range a.managedResources {
+		resources = append(resources, resource)
 	}
 
-	out := make([]provider.Manifest, 0, len(selected))
-	for _, resource := range selected {
-		out = append(out, resource)
-	}
-	return out
-}
-
-// isPreferredAPIVersion reports whether a should be used instead of b, which is the same object in another API version.
-// The API version defined in Git comes first because the drift detection compares the live manifest with the one in Git.
-// If neither of them is in that version, the newer API version is used to always give the same result.
-func isPreferredAPIVersion(a, b provider.Manifest) bool {
-	if x, y := isOriginalAPIVersion(a), isOriginalAPIVersion(b); x != y {
-		return x
-	}
-	return version.CompareKubeAwareVersionStrings(a.GroupVersionKind().Version, b.GroupVersionKind().Version) > 0
-}
-
-// isOriginalAPIVersion reports whether the manifest is in the API version it was defined with in Git.
-func isOriginalAPIVersion(m provider.Manifest) bool {
-	return m.APIVersion() == m.GetAnnotations()[provider.LabelOriginalAPIVersion]
+	return resources
 }
 
 // deployTargetResources is a deployTargetResources for the application resources for one deploy target.
