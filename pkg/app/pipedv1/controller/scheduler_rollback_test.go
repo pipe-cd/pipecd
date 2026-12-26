@@ -16,16 +16,18 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
-	"go.uber.org/zap/zaptest"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin"
@@ -101,11 +103,15 @@ func TestSchedulerStopRollback(t *testing.T) {
 		// Cancel commands sent while each stage is running.
 		cancelsInDeploy   []cancel
 		cancelsInRollback []cancel
+		// Cancel commands sent after rollback1 returned but before its stage is done.
+		cancelsAfterRollback1 []cancel
+		// Overrides the result of reporting a command. The attempt starts from 1.
+		report func(ctx context.Context, attempt int) error
 
 		wantStatus    model.DeploymentStatus
 		wantRollback1 model.StageStatus
 		wantRollback2 model.StageStatus
-		// Commands reported as handled, in order.
+		// Commands reported as handled.
 		wantHandled []string
 	}{
 		{
@@ -161,6 +167,48 @@ func TestSchedulerStopRollback(t *testing.T) {
 			wantRollback2:     succeeded,
 			wantHandled:       []string{"first", "other-user"},
 		},
+		{
+			name:                  "cancel sent while a timed out stage is stopping skips the remaining stages",
+			timeout:               shortTimeout,
+			deploy:                fail,
+			rollback1:             hang,
+			cancelsAfterRollback1: []cancel{{"stop", 1001}},
+			wantStatus:            model.DeploymentStatus_DEPLOYMENT_FAILURE,
+			wantRollback1:         cancelled,
+			wantRollback2:         notStarted,
+			wantHandled:           []string{"stop"},
+		},
+		{
+			name:            "a stalled report does not block the rollback",
+			timeout:         time.Hour,
+			deploy:          hang,
+			rollback1:       succeed,
+			cancelsInDeploy: []cancel{{"first", 999}},
+			report: func(ctx context.Context, _ int) error {
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			wantStatus:    model.DeploymentStatus_DEPLOYMENT_CANCELLED,
+			wantRollback1: succeeded,
+			wantRollback2: succeeded,
+		},
+		{
+			name:            "a failed report is retried",
+			timeout:         time.Hour,
+			deploy:          hang,
+			rollback1:       succeed,
+			cancelsInDeploy: []cancel{{"first", 999}},
+			report: func(_ context.Context, attempt int) error {
+				if attempt == 1 {
+					return errors.New("control plane is unavailable")
+				}
+				return nil
+			},
+			wantStatus:    model.DeploymentStatus_DEPLOYMENT_CANCELLED,
+			wantRollback1: succeeded,
+			wantRollback2: succeeded,
+			wantHandled:   []string{"first"},
+		},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -188,19 +236,34 @@ func TestSchedulerStopRollback(t *testing.T) {
 				nil,
 				&cancelRaceCommandReporter{},
 				&cancelRaceMetadataStore{},
-				zaptest.NewLogger(t),
+				zap.NewNop(),
 				noop.NewTracerProvider(),
 			)
 			s.nowFunc = func() time.Time { return rollbackStartedAt }
 
-			var handled []string
+			var (
+				mu       sync.Mutex
+				attempts int
+				handled  []string
+			)
 			// The controller sends every unhandled command on each sync, so send them all repeatedly.
 			sendCancels := func(cancels []cancel) {
 				for range 3 * len(cancels) {
 					for _, c := range cancels {
 						s.Cancel(model.ReportableCommand{
 							Command: &model.Command{Id: c.id, CreatedAt: c.createdAt},
-							Report: func(context.Context, model.CommandStatus, map[string]string, []byte) error {
+							Report: func(ctx context.Context, _ model.CommandStatus, _ map[string]string, _ []byte) error {
+								mu.Lock()
+								attempts++
+								attempt := attempts
+								mu.Unlock()
+								if tc.report != nil {
+									if err := tc.report(ctx, attempt); err != nil {
+										return err
+									}
+								}
+								mu.Lock()
+								defer mu.Unlock()
 								handled = append(handled, c.id)
 								return nil
 							},
@@ -216,7 +279,9 @@ func TestSchedulerStopRollback(t *testing.T) {
 				},
 				"rollback-1": func(ctx context.Context) model.StageStatus {
 					sendCancels(tc.cancelsInRollback)
-					return tc.rollback1(ctx)
+					status := tc.rollback1(ctx)
+					sendCancels(tc.cancelsAfterRollback1)
+					return status
 				},
 				"rollback-2": succeed,
 			}
@@ -230,7 +295,12 @@ func TestSchedulerStopRollback(t *testing.T) {
 			assert.Equal(t, tc.wantStatus, s.DoneDeploymentStatus())
 			assert.Equal(t, tc.wantRollback1, s.stageStatuses["rollback-1"])
 			assert.Equal(t, tc.wantRollback2, s.stageStatuses["rollback-2"])
-			assert.Equal(t, tc.wantHandled, handled)
+			// Some commands are reported in the background.
+			assert.EventuallyWithT(t, func(c *assert.CollectT) {
+				mu.Lock()
+				defer mu.Unlock()
+				assert.ElementsMatch(c, tc.wantHandled, handled)
+			}, 10*time.Second, 10*time.Millisecond)
 		})
 	}
 }
@@ -238,7 +308,7 @@ func TestSchedulerStopRollback(t *testing.T) {
 func TestSchedulerCancelSendsEachCommandOnce(t *testing.T) {
 	t.Parallel()
 
-	s := newScheduler(newCancelRaceDeployment(), "", nil, nil, nil, nil, nil, nil, nil, zaptest.NewLogger(t), noop.NewTracerProvider())
+	s := newScheduler(newCancelRaceDeployment(), "", nil, nil, nil, nil, nil, nil, nil, zap.NewNop(), noop.NewTracerProvider())
 	first := model.ReportableCommand{Command: &model.Command{Id: "first"}}
 	second := model.ReportableCommand{Command: &model.Command{Id: "second"}}
 

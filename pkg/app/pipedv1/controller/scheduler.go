@@ -41,6 +41,9 @@ import (
 )
 
 // scheduler is a dedicated object for a specific deployment of a single application.
+// reportCommandTimeout is the maximum time for each attempt to report a command as handled.
+const reportCommandTimeout = 10 * time.Second
+
 type scheduler struct {
 	deployment *model.Deployment
 	workingDir string
@@ -471,7 +474,7 @@ func (s *scheduler) Run(ctx context.Context) error {
 			// The command that cancelled the deployment has done its job once the rollback starts.
 			// Report it now because the web UI does not allow another cancel until it is handled.
 			if cancelCommand != nil {
-				s.reportCancelCommandHandled(ctx, cancelCommand)
+				go s.reportCancelCommandHandled(ctx, cancelCommand)
 				cancelCommand = nil
 			}
 
@@ -530,7 +533,9 @@ func (s *scheduler) Run(ctx context.Context) error {
 	}
 
 	if cancelCommand != nil {
-		s.reportCancelCommandHandled(ctx, cancelCommand)
+		if err := cancelCommand.Report(ctx, model.CommandStatus_COMMAND_SUCCEEDED, nil, nil); err != nil {
+			s.logger.Error("failed to report command status", zap.Error(err))
+		}
 	}
 
 	return nil
@@ -554,14 +559,10 @@ func (s *scheduler) waitRollbackStage(ctx context.Context, handler StopSignalHan
 		case <-timer.C:
 			handler.Timeout()
 			<-doneCh
-			return nil, false
+			return s.pendingRollbackCancel(ctx, rollbackStartedAt), false
 
 		case cmd := <-s.cancelledCh:
-			// A command created before the rollback was meant to cancel the deployment, not the rollback.
-			// It can arrive late when several users cancelled the deployment or when piped was restarted.
-			if cmd.CreatedAt <= rollbackStartedAt.Unix() {
-				s.logger.Info("ignored a cancel command created before the rollback started", zap.String("command", cmd.Id))
-				s.reportCancelCommandHandled(ctx, cmd)
+			if !s.isRollbackCancel(ctx, cmd, rollbackStartedAt) {
 				continue
 			}
 			handler.Cancel()
@@ -569,14 +570,48 @@ func (s *scheduler) waitRollbackStage(ctx context.Context, handler StopSignalHan
 			return cmd, false
 
 		case <-doneCh:
-			return nil, false
+			return s.pendingRollbackCancel(ctx, rollbackStartedAt), false
 		}
 	}
 }
 
+// pendingRollbackCancel returns the cancel command that arrived while the rollback stage was finishing, if any.
+func (s *scheduler) pendingRollbackCancel(ctx context.Context, rollbackStartedAt time.Time) *model.ReportableCommand {
+	for {
+		select {
+		case cmd := <-s.cancelledCh:
+			if s.isRollbackCancel(ctx, cmd, rollbackStartedAt) {
+				return cmd
+			}
+		default:
+			return nil
+		}
+	}
+}
+
+// isRollbackCancel reports whether the given command was sent to cancel the rollback.
+// A command created before the rollback was meant to cancel the deployment, so it is only reported as handled.
+// Such a command can arrive late when several users cancelled the deployment or when piped was restarted.
+func (s *scheduler) isRollbackCancel(ctx context.Context, cmd *model.ReportableCommand, rollbackStartedAt time.Time) bool {
+	if cmd.CreatedAt > rollbackStartedAt.Unix() {
+		return true
+	}
+	s.logger.Info("ignored a cancel command created before the rollback started", zap.String("command", cmd.Id))
+	go s.reportCancelCommandHandled(ctx, cmd)
+	return false
+}
+
+// reportCancelCommandHandled reports the given command as handled, retrying on failure.
+// It can take long when the control plane is slow or down, so run it in the background to not block the rollback.
 func (s *scheduler) reportCancelCommandHandled(ctx context.Context, cmd *model.ReportableCommand) {
-	if err := cmd.Report(ctx, model.CommandStatus_COMMAND_SUCCEEDED, nil, nil); err != nil {
-		s.logger.Error("failed to report command status", zap.Error(err))
+	retry := pipedservice.NewRetry(10)
+	_, err := retry.Do(ctx, func() (any, error) {
+		ctx, cancel := context.WithTimeout(ctx, reportCommandTimeout)
+		defer cancel()
+		return nil, cmd.Report(ctx, model.CommandStatus_COMMAND_SUCCEEDED, nil, nil)
+	})
+	if err != nil {
+		s.logger.Error("failed to report command status", zap.String("command", cmd.Id), zap.Error(err))
 	}
 }
 
