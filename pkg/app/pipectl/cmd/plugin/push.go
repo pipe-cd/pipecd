@@ -62,6 +62,12 @@ func newPushCommand(root *command) *cobra.Command {
 }
 
 func (p *push) run(ctx context.Context, input cli.Input) error {
+	files, err := p.parseFilePaths(p.files)
+	if err != nil {
+		input.Logger.Error("failed to parse file paths", zap.Error(err))
+		return err
+	}
+
 	workdir, err := os.MkdirTemp("", "pipectl-plugin-push")
 	if err != nil {
 		input.Logger.Error("failed to create temp directory", zap.Error(err))
@@ -76,12 +82,6 @@ func (p *push) run(ctx context.Context, input cli.Input) error {
 	opts := make([]oci.PushOption, 0, 1)
 	if p.insecure {
 		opts = append(opts, oci.WithInsecure())
-	}
-
-	files, err := p.parseFilePaths(p.files)
-	if err != nil {
-		input.Logger.Error("failed to parse file paths", zap.Error(err))
-		return err
 	}
 
 	artifact := &oci.Artifact{
@@ -104,13 +104,16 @@ func (p *push) parseFilePaths(fps []string) (map[oci.Platform]string, error) {
 	files := make(map[oci.Platform]string, len(fps))
 	for _, fp := range fps {
 		platform, path, ok := strings.Cut(fp, "=")
-		if !ok {
+		if !ok || strings.TrimSpace(path) == "" {
 			return nil, fmt.Errorf("invalid file format: %s", fp)
 		}
 
 		p, err := p.parsePlatform(platform)
 		if err != nil {
 			return nil, fmt.Errorf("invalid platform format: %s", platform)
+		}
+		if _, exists := files[p]; exists {
+			return nil, fmt.Errorf("duplicate platform entry: %s", platform)
 		}
 
 		files[p] = path
@@ -126,6 +129,10 @@ func (p *push) parsePlatform(platform string) (oci.Platform, error) {
 	}
 	if len(parts) > 2 {
 		return oci.Platform{}, fmt.Errorf("current implementation only supports OS/Arch format and does not support variant: %s", platform)
+	}
+
+	if strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+		return oci.Platform{}, fmt.Errorf("invalid platform format: %s", platform)
 	}
 
 	return oci.Platform{
