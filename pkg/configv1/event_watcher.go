@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/pipe-cd/pipecd/pkg/filematcher"
 )
@@ -127,7 +126,11 @@ func LoadEventWatcher(repoRoot string, includePatterns, excludePatterns []string
 				return err
 			}
 			if !info.IsDir() {
-				files = append(files, strings.TrimPrefix(path, dir+"/"))
+				rel, err := filepath.Rel(dir, path)
+				if err != nil {
+					return err
+				}
+				files = append(files, filepath.ToSlash(rel))
 			}
 			return nil
 		},
