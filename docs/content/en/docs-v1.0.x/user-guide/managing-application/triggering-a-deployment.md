@@ -15,7 +15,7 @@ You can customize this behavior in your application configuration file (app.pipe
 
 For example, you can use [`onOutOfSync`](#trigger-configuration) to automatically trigger a deployment whenever PipeCD detects a configuration drift and the application enters an OUT_OF_SYNC state.
 
-### Trigger configuration
+## Trigger configuration
 
 You can configure when PipeCD triggers a new deployment. The following trigger types are available:
 

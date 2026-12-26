@@ -19,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -536,6 +537,56 @@ func TestGenerateVariantWorkloadManifests(t *testing.T) {
 			assert.Equal(t, manifests[1], generatedManifests[0])
 		})
 	}
+}
+
+func TestGenerateVariantWorkloadManifestsImagePullSecrets(t *testing.T) {
+	t.Parallel()
+
+	manifests, err := provider.ParseManifests(`
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simple
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: simple
+  template:
+    metadata:
+      labels:
+        app: simple
+    spec:
+      imagePullSecrets:
+      - name: registry-credentials
+      - name: shared-registry-credentials
+      containers:
+      - name: helloworld
+        image: registry.example.com/helloworld:v1.0.0
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: registry-credentials
+type: kubernetes.io/dockerconfigjson
+data:
+  .dockerconfigjson: e30=
+`)
+	require.NoError(t, err)
+	require.Len(t, manifests, 2)
+
+	generated, err := generateVariantWorkloadManifests(manifests[:1], nil, manifests[1:], "pipecd.dev/variant", "canary-variant", "canary", nil)
+	require.NoError(t, err)
+	require.Len(t, generated, 1)
+
+	d := &appsv1.Deployment{}
+	require.NoError(t, generated[0].ConvertToStructuredObject(d))
+	// registry-credentials is in the manifests, so the variant gets its own copy
+	// and must pull images with it. shared-registry-credentials is not, so it stays.
+	assert.Equal(t, []corev1.LocalObjectReference{
+		{Name: "registry-credentials-canary"},
+		{Name: "shared-registry-credentials"},
+	}, d.Spec.Template.Spec.ImagePullSecrets)
 }
 
 func TestAddVariantLabelsAndAnnotations(t *testing.T) {
