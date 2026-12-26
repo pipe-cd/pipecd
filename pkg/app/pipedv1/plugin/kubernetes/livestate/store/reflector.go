@@ -139,7 +139,12 @@ func (r *reflector) start(ctx context.Context) ([]schema.GroupVersionKind, error
 	}
 	_, lists, err := discoveryClient.ServerGroupsAndResources()
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch groups and resources: %v", err)
+		if !discovery.IsGroupDiscoveryFailedError(err) || len(lists) == 0 {
+			return nil, fmt.Errorf("failed to fetch groups and resources: %v", err)
+		}
+		// Only some groups failed, for example an aggregated API whose backend is down.
+		// The resources of the other groups are still returned, so keep going with them.
+		r.logger.Warn("failed to fetch the resources of some groups, they are not watched until the plugin is restarted", zap.Error(err))
 	}
 
 	var (
