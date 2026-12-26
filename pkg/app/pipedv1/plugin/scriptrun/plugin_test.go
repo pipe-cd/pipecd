@@ -367,7 +367,7 @@ func TestPlugin_ExecuteRollback(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resp := executeScriptRun(t.Context(), tc.req, tc.lp, &tc.metadataStore)
+			resp := executeRollback(t.Context(), tc.req, tc.lp, &tc.metadataStore)
 			assert.Equal(t, tc.want, resp)
 		})
 	}
