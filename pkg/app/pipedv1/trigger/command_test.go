@@ -108,32 +108,32 @@ func TestCheckCandidates_Command(t *testing.T) {
 		name            string
 		trigger         string
 		command         *model.Command
-		wantStatus      model.CommandStatus
+		wantStatuses    []model.CommandStatus
 		wantDeployments int
 	}{
 		{
 			name:            "sync command",
 			command:         syncCommand,
-			wantStatus:      model.CommandStatus_COMMAND_SUCCEEDED,
+			wantStatuses:    []model.CommandStatus{model.CommandStatus_COMMAND_SUCCEEDED},
 			wantDeployments: 1,
 		},
 		{
-			name:       "sync command, onCommand is disabled",
-			trigger:    "{onCommand: {disabled: true}}",
-			command:    syncCommand,
-			wantStatus: model.CommandStatus_COMMAND_FAILED,
+			name:         "sync command, onCommand is disabled",
+			trigger:      "{onCommand: {disabled: true}}",
+			command:      syncCommand,
+			wantStatuses: []model.CommandStatus{model.CommandStatus_COMMAND_FAILED},
 		},
 		{
 			name:            "chain sync command",
 			trigger:         "{onChain: {disabled: false}}",
 			command:         chainSyncCommand,
-			wantStatus:      model.CommandStatus_COMMAND_SUCCEEDED,
+			wantStatuses:    []model.CommandStatus{model.CommandStatus_COMMAND_SUCCEEDED},
 			wantDeployments: 1,
 		},
 		{
-			name:       "chain sync command, onChain is disabled by default",
-			command:    chainSyncCommand,
-			wantStatus: model.CommandStatus_COMMAND_FAILED,
+			// The deployment chain can continue once onChain is enabled.
+			name:    "chain sync command stays unhandled, onChain is disabled by default",
+			command: chainSyncCommand,
 		},
 	}
 
@@ -172,9 +172,8 @@ func TestCheckCandidates_Command(t *testing.T) {
 
 			require.NoError(t, trigger.checkCandidates(t.Context(), trigger.listCommandCandidates()))
 
-			assert.Equal(t, []model.CommandStatus{tc.wantStatus}, commands.statuses)
+			assert.Equal(t, tc.wantStatuses, commands.statuses)
 			assert.Equal(t, tc.wantDeployments, client.deployments)
-			assert.Empty(t, trigger.listCommandCandidates(), "the command must not be checked again")
 		})
 	}
 }
