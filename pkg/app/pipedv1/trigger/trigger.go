@@ -257,6 +257,21 @@ func (t *Trigger) checkRepoCandidates(ctx context.Context, repoID string, cs []c
 			continue
 		}
 
+		// Report the command that is not allowed to trigger a deployment. Otherwise, it stays
+		// unhandled, and its sender keeps waiting while it is checked again in every iteration.
+		if !shouldTrigger && c.HasCommand() {
+			t.logger.Info("rejected a sync command because this kind of trigger is disabled in the application config",
+				zap.String("app", app.Name),
+				zap.String("app-id", app.Id),
+				zap.String("command", c.command.Id),
+				zap.String("commander", c.command.Commander),
+				zap.String("trigger", c.kind.String()),
+			)
+			if err := c.command.Report(ctx, model.CommandStatus_COMMAND_FAILED, nil, nil); err != nil {
+				t.logger.Error("failed to report command status", zap.Error(err))
+			}
+		}
+
 		if !shouldTrigger {
 			t.commitStore.Put(app.Id, headCommit.Hash)
 			continue
