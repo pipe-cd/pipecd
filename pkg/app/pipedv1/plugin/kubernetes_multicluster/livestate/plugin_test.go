@@ -736,6 +736,139 @@ spec:
 	assert.Equal(t, sdk.ApplicationSyncStateSynced, got.Status, got.Reason)
 }
 
+func TestMakeAppSyncState_AppStateInformer(t *testing.T) {
+	t.Parallel()
+
+	const (
+		deployment = `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+`
+		gitSecret = `
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-token
+data:
+  token: Z2l0
+`
+		// Rotated in the cluster.
+		liveSecret = `
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-token
+data:
+  token: cm90YXRlZA==
+`
+		gitHPA = `
+apiVersion: autoscaling/v1
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+spec:
+  maxReplicas: 5
+`
+		// The cluster returns the same resource in its preferred version.
+		liveHPA = `
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+spec:
+  maxReplicas: 5
+`
+	)
+
+	matcher := func(apiVersion, kind string) []kubeconfig.KubernetesResourceMatcher {
+		return []kubeconfig.KubernetesResourceMatcher{{APIVersion: apiVersion, Kind: kind}}
+	}
+
+	tests := []struct {
+		name            string
+		live            []string
+		git             []string
+		informer        kubeconfig.KubernetesAppStateInformer
+		wantShortReason string
+	}{
+		{
+			name:            "a changed resource is out of sync without AppStateInformer",
+			live:            []string{deployment, liveSecret},
+			git:             []string{deployment, gitSecret},
+			wantShortReason: "There are 1 manifests not synced (0 adds, 0 deletes, 1 changes)",
+		},
+		{
+			name:     "excluded resource",
+			live:     []string{deployment, liveSecret},
+			git:      []string{deployment, gitSecret},
+			informer: kubeconfig.KubernetesAppStateInformer{ExcludeResources: matcher("v1", "Secret")},
+		},
+		{
+			name:     "excluded resource that is only in Git",
+			live:     []string{deployment},
+			git:      []string{deployment, gitSecret},
+			informer: kubeconfig.KubernetesAppStateInformer{ExcludeResources: matcher("v1", "Secret")},
+		},
+		{
+			name:     "excluded resource that is only in the cluster",
+			live:     []string{deployment, liveSecret},
+			git:      []string{deployment},
+			informer: kubeconfig.KubernetesAppStateInformer{ExcludeResources: matcher("v1", "Secret")},
+		},
+		{
+			name:     "resource that is not included",
+			live:     []string{deployment, liveSecret},
+			git:      []string{deployment, gitSecret},
+			informer: kubeconfig.KubernetesAppStateInformer{IncludeResources: matcher("apps/v1", "Deployment")},
+		},
+		{
+			name:     "resource excluded by the API version of the cluster",
+			live:     []string{deployment, liveHPA},
+			git:      []string{deployment, gitHPA},
+			informer: kubeconfig.KubernetesAppStateInformer{ExcludeResources: matcher("autoscaling/v2", "HorizontalPodAutoscaler")},
+		},
+		{
+			name:            "watched resource that is missing in the cluster is out of sync",
+			live:            []string{liveSecret},
+			git:             []string{deployment, gitSecret},
+			informer:        kubeconfig.KubernetesAppStateInformer{ExcludeResources: matcher("v1", "Secret")},
+			wantShortReason: "There are 1 manifests not synced (1 adds, 0 deletes, 0 changes)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			parse := func(yamls []string) []provider.Manifest {
+				manifests := make([]provider.Manifest, 0, len(yamls))
+				for _, y := range yamls {
+					manifests = append(manifests, makeTestManifest(t, y))
+				}
+				return manifests
+			}
+			dt := &sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]{
+				Name:   "cluster1",
+				Config: kubeconfig.KubernetesDeployTargetConfig{AppStateInformer: tt.informer},
+			}
+
+			got, err := Plugin{}.makeAppSyncState(parse(tt.live), parse(tt.git), dt, "0123456789", zaptest.NewLogger(t))
+			require.NoError(t, err)
+
+			wantStatus := sdk.ApplicationSyncStateSynced
+			if tt.wantShortReason != "" {
+				wantStatus = sdk.ApplicationSyncStateOutOfSync
+			}
+			assert.Equal(t, wantStatus, got.Status, got.Reason)
+			assert.Equal(t, tt.wantShortReason, got.ShortReason)
+		})
+	}
+}
+
 // capturingLoader records the LoaderInput it receives so tests can assert on it.
 type capturingLoader struct {
 	capturedInput provider.LoaderInput

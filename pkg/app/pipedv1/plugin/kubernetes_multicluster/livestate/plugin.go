@@ -17,6 +17,7 @@ package livestate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.uber.org/zap"
@@ -103,10 +104,11 @@ func (p Plugin) GetLivestate(ctx context.Context, pluginCfg *kubeconfig.Kubernet
 
 		// Filter live resources by include/exclude rules from the deploy target's AppStateInformer config.
 		informer := tc.deployTarget.Config.AppStateInformer
-		namespacedLiveResources = filterByAppStateInformer(namespacedLiveResources, informer)
-		clusterScopedLiveResources = filterByAppStateInformer(clusterScopedLiveResources, informer)
-
-		liveState := p.makeAppLivestate(namespacedLiveResources, clusterScopedLiveResources, tc.deployTarget)
+		liveState := p.makeAppLivestate(
+			filterByAppStateInformer(namespacedLiveResources, informer),
+			filterByAppStateInformer(clusterScopedLiveResources, informer),
+			tc.deployTarget,
+		)
 		liveStates = append(liveStates, liveState)
 
 		liveManifests := make([]provider.Manifest, 0, len(namespacedLiveResources)+len(clusterScopedLiveResources))
@@ -173,6 +175,8 @@ func (p Plugin) makeAppSyncState(liveManifests, gitManifests []provider.Manifest
 		return sdk.ApplicationSyncState{}, err
 	}
 
+	filterDiffByAppStateInformer(diffResult, dt.Config.AppStateInformer)
+
 	return calculateSyncState(diffResult, commit, dt), nil
 }
 
@@ -189,45 +193,40 @@ func filterIgnoringManifests(manifests []provider.Manifest) []provider.Manifest 
 	return out
 }
 
-// filterByAppStateInformer filters live resources based on include/exclude rules
-// from the deploy target's AppStateInformer config.
-// If IncludeResources is set, only resources matching at least one entry are kept.
-// If ExcludeResources is set, resources matching any entry are removed.
-// If neither is set, all resources are returned unchanged.
+// filterByAppStateInformer returns only the manifests watched by the AppStateInformer config of the deploy target.
 func filterByAppStateInformer(manifests []provider.Manifest, informer kubeconfig.KubernetesAppStateInformer) []provider.Manifest {
-	if len(informer.IncludeResources) == 0 && len(informer.ExcludeResources) == 0 {
-		return manifests
-	}
-
 	out := make([]provider.Manifest, 0, len(manifests))
 	for _, m := range manifests {
-		if len(informer.IncludeResources) > 0 {
-			included := false
-			for _, matcher := range informer.IncludeResources {
-				if matchesResourceMatcher(m, matcher) {
-					included = true
-					break
-				}
-			}
-			if !included {
-				continue
-			}
+		if isWatched(m, informer) {
+			out = append(out, m)
 		}
-
-		excluded := false
-		for _, matcher := range informer.ExcludeResources {
-			if matchesResourceMatcher(m, matcher) {
-				excluded = true
-				break
-			}
-		}
-		if excluded {
-			continue
-		}
-
-		out = append(out, m)
 	}
 	return out
+}
+
+// filterDiffByAppStateInformer removes the resources that are not watched from the diff.
+// It works on the diff, not on the compared manifests, because the cluster can return a resource
+// in another API version than the one in Git. Filtering both sides on their own could then remove
+// only one of them, and the resource would be reported as added or deleted.
+func filterDiffByAppStateInformer(result *provider.DiffListResult, informer kubeconfig.KubernetesAppStateInformer) {
+	result.Adds = filterByAppStateInformer(result.Adds, informer)
+	result.Deletes = filterByAppStateInformer(result.Deletes, informer)
+	result.Changes = slices.DeleteFunc(result.Changes, func(c provider.DiffListChange) bool {
+		return !isWatched(c.Old, informer)
+	})
+}
+
+// isWatched returns true if the manifest is watched by the given AppStateInformer config.
+// A resource matching any entry of ExcludeResources is not watched.
+// If IncludeResources is set, only the resources matching at least one of its entries are watched.
+func isWatched(m provider.Manifest, informer kubeconfig.KubernetesAppStateInformer) bool {
+	matches := func(matcher kubeconfig.KubernetesResourceMatcher) bool {
+		return matchesResourceMatcher(m, matcher)
+	}
+	if slices.ContainsFunc(informer.ExcludeResources, matches) {
+		return false
+	}
+	return len(informer.IncludeResources) == 0 || slices.ContainsFunc(informer.IncludeResources, matches)
 }
 
 // matchesResourceMatcher returns true if the manifest matches the given resource matcher.
