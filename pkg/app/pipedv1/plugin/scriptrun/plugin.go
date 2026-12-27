@@ -64,7 +64,7 @@ func (p *plugin) BuildPipelineSyncStages(_ context.Context, _ sdk.ConfigNone, in
 		if err != nil {
 			return nil, err
 		}
-		if opts.OnRollback != "" {
+		if input.Request.Rollback && opts.OnRollback != "" {
 			stages = append(stages, sdk.PipelineStage{
 				Index:              rs.Index,
 				Name:               stageScriptRunRollback,
