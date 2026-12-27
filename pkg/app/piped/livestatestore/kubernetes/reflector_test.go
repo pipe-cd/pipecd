@@ -22,6 +22,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/pipe-cd/pipecd/pkg/config"
+	"go.uber.org/zap"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/tools/cache"
 )
 
 func TestResourceMatcher(t *testing.T) {
@@ -84,5 +87,38 @@ func TestResourceMatcher(t *testing.T) {
 				assert.Equal(t, expected, matched)
 			})
 		}
+	}
+}
+
+func TestReflectorOnObjectDelete(t *testing.T) {
+	t.Parallel()
+
+	obj := &unstructured.Unstructured{}
+	obj.SetAPIVersion("v1")
+	obj.SetKind("ConfigMap")
+	obj.SetNamespace("default")
+	obj.SetName("cm")
+
+	testcases := []struct {
+		name string
+		obj  any
+		want bool
+	}{
+		{name: "object", obj: obj, want: true},
+		{name: "tombstone", obj: cache.DeletedFinalStateUnknown{Key: "default/cm", Obj: obj}, want: true},
+		{name: "tombstone of another type", obj: cache.DeletedFinalStateUnknown{Key: "default/cm", Obj: "not an object"}, want: false},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var deleted *unstructured.Unstructured
+			r := &reflector{
+				pipedConfig: &config.PipedSpec{PipedID: "piped-1"},
+				onDelete:    func(o *unstructured.Unstructured) { deleted = o },
+				logger:      zap.NewNop(),
+			}
+			r.onObjectDelete(tc.obj)
+			assert.Equal(t, tc.want, deleted != nil)
+		})
 	}
 }

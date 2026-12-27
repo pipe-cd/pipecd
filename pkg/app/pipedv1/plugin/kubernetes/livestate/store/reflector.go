@@ -249,6 +249,11 @@ func (r *reflector) OnUpdate(oldObj, newObj any) {
 
 // OnDelete implements cache.ResourceEventHandler.
 func (r *reflector) OnDelete(obj any) {
+	// A delete missed by the watch is delivered on the next relist with the last
+	// known object wrapped in a tombstone.
+	if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+		obj = tombstone.Obj
+	}
 	u, ok := obj.(*unstructured.Unstructured)
 	if !ok {
 		r.logger.Error("failed to convert object to unstructured", zap.Any("object", obj))
