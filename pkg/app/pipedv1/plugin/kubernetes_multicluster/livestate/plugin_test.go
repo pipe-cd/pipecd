@@ -832,6 +832,25 @@ spec:
 			informer: kubeconfig.KubernetesAppStateInformer{ExcludeResources: matcher("autoscaling/v2", "HorizontalPodAutoscaler")},
 		},
 		{
+			name:            "missing resource included by the API version of the cluster is out of sync",
+			live:            []string{deployment},
+			git:             []string{deployment, gitHPA},
+			informer:        kubeconfig.KubernetesAppStateInformer{IncludeResources: matcher("autoscaling/v2", "HorizontalPodAutoscaler")},
+			wantShortReason: "There are 1 manifests not synced (1 adds, 0 deletes, 0 changes)",
+		},
+		{
+			name:     "missing resource excluded by the API version of the cluster",
+			live:     []string{deployment},
+			git:      []string{deployment, gitHPA},
+			informer: kubeconfig.KubernetesAppStateInformer{ExcludeResources: matcher("autoscaling/v2", "HorizontalPodAutoscaler")},
+		},
+		{
+			name:     "missing resource of the same kind in another API group is not included",
+			live:     []string{deployment},
+			git:      []string{deployment, gitHPA},
+			informer: kubeconfig.KubernetesAppStateInformer{IncludeResources: matcher("example.com/v1", "HorizontalPodAutoscaler")},
+		},
+		{
 			name:            "watched resource that is missing in the cluster is out of sync",
 			live:            []string{liveSecret},
 			git:             []string{deployment, gitSecret},

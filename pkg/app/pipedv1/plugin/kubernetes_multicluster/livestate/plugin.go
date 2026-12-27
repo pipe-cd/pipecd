@@ -197,7 +197,7 @@ func filterIgnoringManifests(manifests []provider.Manifest) []provider.Manifest 
 func filterByAppStateInformer(manifests []provider.Manifest, informer kubeconfig.KubernetesAppStateInformer) []provider.Manifest {
 	out := make([]provider.Manifest, 0, len(manifests))
 	for _, m := range manifests {
-		if isWatched(m, informer) {
+		if isWatched(m, informer, matchesResourceMatcher) {
 			out = append(out, m)
 		}
 	}
@@ -209,24 +209,28 @@ func filterByAppStateInformer(manifests []provider.Manifest, informer kubeconfig
 // in another API version than the one in Git. Filtering both sides on their own could then remove
 // only one of them, and the resource would be reported as added or deleted.
 func filterDiffByAppStateInformer(result *provider.DiffListResult, informer kubeconfig.KubernetesAppStateInformer) {
-	result.Adds = filterByAppStateInformer(result.Adds, informer)
+	// A missing resource is only known from Git, and the cluster could return it in another version.
+	// So only the group of its API version is compared.
+	result.Adds = slices.DeleteFunc(result.Adds, func(m provider.Manifest) bool {
+		return !isWatched(m, informer, matchesGroupKind)
+	})
 	result.Deletes = filterByAppStateInformer(result.Deletes, informer)
 	result.Changes = slices.DeleteFunc(result.Changes, func(c provider.DiffListChange) bool {
-		return !isWatched(c.Old, informer)
+		return !isWatched(c.Old, informer, matchesResourceMatcher)
 	})
 }
 
 // isWatched returns true if the manifest is watched by the given AppStateInformer config.
 // A resource matching any entry of ExcludeResources is not watched.
 // If IncludeResources is set, only the resources matching at least one of its entries are watched.
-func isWatched(m provider.Manifest, informer kubeconfig.KubernetesAppStateInformer) bool {
-	matches := func(matcher kubeconfig.KubernetesResourceMatcher) bool {
-		return matchesResourceMatcher(m, matcher)
+func isWatched(m provider.Manifest, informer kubeconfig.KubernetesAppStateInformer, matches func(provider.Manifest, kubeconfig.KubernetesResourceMatcher) bool) bool {
+	matchesManifest := func(matcher kubeconfig.KubernetesResourceMatcher) bool {
+		return matches(m, matcher)
 	}
-	if slices.ContainsFunc(informer.ExcludeResources, matches) {
+	if slices.ContainsFunc(informer.ExcludeResources, matchesManifest) {
 		return false
 	}
-	return len(informer.IncludeResources) == 0 || slices.ContainsFunc(informer.IncludeResources, matches)
+	return len(informer.IncludeResources) == 0 || slices.ContainsFunc(informer.IncludeResources, matchesManifest)
 }
 
 // matchesResourceMatcher returns true if the manifest matches the given resource matcher.
@@ -239,6 +243,23 @@ func matchesResourceMatcher(m provider.Manifest, matcher kubeconfig.KubernetesRe
 		return false
 	}
 	return true
+}
+
+// matchesGroupKind works like matchesResourceMatcher, but ignores the version of the API group.
+func matchesGroupKind(m provider.Manifest, matcher kubeconfig.KubernetesResourceMatcher) bool {
+	if matcher.APIVersion != "" && apiGroup(m.APIVersion()) != apiGroup(matcher.APIVersion) {
+		return false
+	}
+	return matcher.Kind == "" || m.Kind() == matcher.Kind
+}
+
+// apiGroup returns the group of an API version. It is empty for the core group, such as in "v1".
+func apiGroup(apiVersion string) string {
+	group, _, found := strings.Cut(apiVersion, "/")
+	if !found {
+		return ""
+	}
+	return group
 }
 
 func calculateSyncState(diffResult *provider.DiffListResult, commit string, dt *sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]) sdk.ApplicationSyncState {
