@@ -94,7 +94,7 @@ func TestBuildPipelineSyncStages(t *testing.T) {
 			},
 		},
 		{
-			name: "should generate two stages if onRollback is defined",
+			name: "should not generate rollback stage when autoRollback is disabled even if onRollback is defined",
 			input: &sdk.BuildPipelineSyncStagesInput{
 				Request: sdk.BuildPipelineSyncStagesRequest{
 					Stages: []sdk.StageConfig{
@@ -107,6 +107,30 @@ func TestBuildPipelineSyncStages(t *testing.T) {
 							}),
 						},
 					},
+					Rollback: false,
+				},
+			},
+			expected: &sdk.BuildPipelineSyncStagesResponse{
+				Stages: []sdk.PipelineStage{
+					{Index: 0, Name: stageScriptRun, Rollback: false, Metadata: map[string]string{}},
+				},
+			},
+		},
+		{
+			name: "should generate rollback stage when autoRollback is enabled and onRollback is defined",
+			input: &sdk.BuildPipelineSyncStagesInput{
+				Request: sdk.BuildPipelineSyncStagesRequest{
+					Stages: []sdk.StageConfig{
+						{
+							Index: 0,
+							Name:  stageScriptRun,
+							Config: mustMarshalJSON(t, &scriptRunStageOptions{
+								Run:        "echo 'hello'",
+								OnRollback: "echo 'rollback'",
+							}),
+						},
+					},
+					Rollback: true,
 				},
 			},
 			expected: &sdk.BuildPipelineSyncStagesResponse{
@@ -138,6 +162,7 @@ func TestBuildPipelineSyncStages(t *testing.T) {
 							}),
 						},
 					},
+					Rollback: true,
 				},
 			},
 			expected: &sdk.BuildPipelineSyncStagesResponse{
