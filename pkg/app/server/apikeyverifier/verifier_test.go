@@ -100,7 +100,7 @@ func TestVerify(t *testing.T) {
 	apiKey, err = v.Verify(ctx, fmt.Sprintf("%s.invalidhash", id1))
 	require.Nil(t, apiKey)
 	require.NotNil(t, err)
-	assert.Equal(t, "invalid api key test-api-key: wrong api key test-api-key.invalidhash: crypto/bcrypt: hashedPassword is not the hash of the given password", err.Error())
+	assert.Equal(t, "invalid api key test-api-key: wrong api key: crypto/bcrypt: hashedPassword is not the hash of the given password", err.Error())
 	require.Equal(t, 3, apiKeyGetter.calls)
 
 	// OK.
