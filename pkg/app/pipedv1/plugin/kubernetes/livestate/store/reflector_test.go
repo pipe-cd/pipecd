@@ -250,6 +250,8 @@ func TestReflector_start(t *testing.T) {
 		name string
 		// The paths that the API server answers with 503 Service Unavailable.
 		unavailable []string
+		// The paths that the API server answers with 404 Not Found.
+		notFound []string
 		// The kinds that are given to the target matcher.
 		want    []schema.GroupVersionKind
 		wantErr bool
@@ -280,6 +282,13 @@ func TestReflector_start(t *testing.T) {
 			unavailable: []string{"/api/v1", "/apis/apps/v1", "/apis/metrics.k8s.io/v1beta1"},
 			wantErr:     true,
 		},
+		{
+			// The client gives an empty list without an error for the core group that is not found.
+			name:        "no resources are discovered",
+			unavailable: []string{"/apis/apps/v1", "/apis/metrics.k8s.io/v1beta1"},
+			notFound:    []string{"/api/v1"},
+			wantErr:     true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -289,7 +298,7 @@ func TestReflector_start(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				document, ok := discoveryDocuments[r.URL.Path]
 				switch {
-				case !ok:
+				case !ok || slices.Contains(tt.notFound, r.URL.Path):
 					http.NotFound(w, r)
 				case slices.Contains(tt.unavailable, r.URL.Path):
 					// This is how the API server answers for an aggregated API whose backend is down.
@@ -317,4 +326,71 @@ func TestReflector_start(t *testing.T) {
 			assert.Equal(t, tt.want, matcher.gvks)
 		})
 	}
+}
+
+// Recent API servers return all groups and their resources in one aggregated document,
+// where the group versions that could not be refreshed are marked as stale.
+func TestReflector_start_aggregatedDiscovery(t *testing.T) {
+	t.Parallel()
+
+	const contentType = "application/json;g=apidiscovery.k8s.io;v=v2;as=APIGroupDiscoveryList"
+	discoveryDocuments := map[string]string{
+		"/api":  `{"kind":"APIGroupDiscoveryList","apiVersion":"apidiscovery.k8s.io/v2","items":[{"metadata":{"name":""},"versions":[{"version":"v1","freshness":"Current","resources":[{"resource":"pods","responseKind":{"group":"","version":"v1","kind":"Pod"},"scope":"Namespaced","singularResource":"pod","verbs":["list","watch"]}]}]}]}`,
+		"/apis": `{"kind":"APIGroupDiscoveryList","apiVersion":"apidiscovery.k8s.io/v2","items":[{"metadata":{"name":"apps"},"versions":[{"version":"v1","freshness":"Current","resources":[{"resource":"deployments","responseKind":{"group":"apps","version":"v1","kind":"Deployment"},"scope":"Namespaced","singularResource":"deployment","verbs":["list","watch"]}]}]},{"metadata":{"name":"metrics.k8s.io"},"versions":[{"version":"v1beta1","freshness":"Stale","resources":[{"resource":"pods","responseKind":{"group":"metrics.k8s.io","version":"v1beta1","kind":"PodMetrics"},"scope":"Namespaced","singularResource":"pod","verbs":["list","watch"]}]}]}]}`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		document, ok := discoveryDocuments[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write([]byte(document))
+	}))
+	t.Cleanup(server.Close)
+
+	matcher := &fakeGVKMatcher{}
+	rf := &reflector{
+		targetMatcher: matcher,
+		kubeConfig:    &restclient.Config{Host: server.URL},
+		logger:        zaptest.NewLogger(t),
+	}
+
+	_, err := rf.start(t.Context())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []schema.GroupVersionKind{
+		{Version: "v1", Kind: "Pod"},
+		{Group: "apps", Version: "v1", Kind: "Deployment"},
+	}, matcher.gvks)
+	assert.Len(t, rf.undiscovered, 1)
+	assert.Contains(t, rf.undiscovered, schema.GroupVersion{Group: "metrics.k8s.io", Version: "v1beta1"})
+}
+
+func TestStore_UndiscoveredResourceKinds(t *testing.T) {
+	t.Parallel()
+
+	rf := &reflector{
+		targetMatcher: newResourceMatcher(kubeconfig.KubernetesAppStateInformer{}),
+		undiscovered: map[schema.GroupVersion]error{
+			{Group: "apps", Version: "v1"}:                assert.AnError,
+			{Group: "metrics.k8s.io", Version: "v1beta1"}: assert.AnError,
+		},
+	}
+	s := &Store{
+		deployTargetResources: map[string]*deployTargetResources{
+			"target": {isUndiscovered: rf.isUndiscovered},
+		},
+	}
+
+	got, err := s.UndiscoveredResourceKinds("target", []schema.GroupVersionKind{
+		{Group: "apps", Version: "v1", Kind: "Deployment"},
+		{Version: "v1", Kind: "Service"},
+		// This kind is not watched even if its group is available.
+		{Group: "metrics.k8s.io", Version: "v1beta1", Kind: "PodMetrics"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []schema.GroupVersionKind{{Group: "apps", Version: "v1", Kind: "Deployment"}}, got)
+
+	_, err = s.UndiscoveredResourceKinds("unknown", nil)
+	require.Error(t, err)
 }

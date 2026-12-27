@@ -17,6 +17,7 @@ package livestate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -94,11 +95,19 @@ func (p *Plugin) GetLivestate(ctx context.Context, pluginCfg *kubeconfig.Kuberne
 		return nil, err
 	}
 
+	desiredManifests := filterIgnoringManifests(manifests)
+
+	undiscoveredKinds, err := p.store.UndiscoveredResourceKinds(deployTarget.Name, resourceKinds(desiredManifests))
+	if err != nil {
+		input.Logger.Error("Failed to get undiscovered resource kinds", zap.Error(err))
+		return nil, err
+	}
+
 	// Calculate SyncState by comparing live manifests with desired manifests
 	// TODO: Implement drift detection ignore configs
 	diffResult, err := provider.DiffList(
 		filterIgnoringManifests(managedResources), // live manifests are already filtered by watchingResourceKinds in the store
-		filterIgnoringManifests(onlyWatchingResourceKinds(manifests, watchingResourceKinds)),
+		onlyWatchingResourceKinds(desiredManifests, watchingResourceKinds),
 		input.Logger,
 		diff.WithEquateEmpty(),
 		diff.WithIgnoreAddingMapKeys(),
@@ -120,7 +129,7 @@ func (p *Plugin) GetLivestate(ctx context.Context, pluginCfg *kubeconfig.Kuberne
 		resourceStates = append(resourceStates, manifest.ToResourceState(deployTarget.Name))
 	}
 
-	syncState := calculateSyncState(diffResult, input.Request.DeploymentSource.CommitHash)
+	syncState := calculateSyncState(diffResult, undiscoveredKinds, input.Request.DeploymentSource.CommitHash)
 
 	return &sdk.GetLivestateResponse{
 		LiveState: sdk.ApplicationLiveState{
@@ -130,8 +139,21 @@ func (p *Plugin) GetLivestate(ctx context.Context, pluginCfg *kubeconfig.Kuberne
 	}, nil
 }
 
-func calculateSyncState(diffResult *provider.DiffListResult, commit string) sdk.ApplicationSyncState {
+func calculateSyncState(diffResult *provider.DiffListResult, undiscoveredKinds []schema.GroupVersionKind, commit string) sdk.ApplicationSyncState {
 	if diffResult.NoChanges() {
+		// The manifests of these kinds are not in the diff, so we cannot say that the application is synced.
+		if len(undiscoveredKinds) > 0 {
+			kinds := make([]string, 0, len(undiscoveredKinds))
+			for _, k := range undiscoveredKinds {
+				kinds = append(kinds, k.GroupVersion().String()+":"+k.Kind)
+			}
+			return sdk.ApplicationSyncState{
+				Status:      sdk.ApplicationSyncStateUnknown,
+				ShortReason: "Some resource kinds could not be checked",
+				Reason:      fmt.Sprintf("The API groups of these resource kinds were not available when the plugin started, restart it to check them: %s", strings.Join(kinds, ", ")),
+			}
+		}
+
 		return sdk.ApplicationSyncState{
 			Status:      sdk.ApplicationSyncStateSynced,
 			ShortReason: "",
@@ -179,6 +201,17 @@ func filterIgnoringManifests(manifests []provider.Manifest) []provider.Manifest 
 		out = append(out, m)
 	}
 	return out
+}
+
+// resourceKinds returns the distinct kinds of the given manifests in the order of their appearance.
+func resourceKinds(manifests []provider.Manifest) []schema.GroupVersionKind {
+	kinds := make([]schema.GroupVersionKind, 0, len(manifests))
+	for _, m := range manifests {
+		if gvk := m.GroupVersionKind(); !slices.Contains(kinds, gvk) {
+			kinds = append(kinds, gvk)
+		}
+	}
+	return kinds
 }
 
 func onlyWatchingResourceKinds(manifests []provider.Manifest, watchingResourceKinds []schema.GroupVersionKind) []provider.Manifest {
