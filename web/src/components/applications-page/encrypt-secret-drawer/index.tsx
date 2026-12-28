@@ -76,12 +76,14 @@ export const EncryptSecretDrawer: FC<EncryptSecretDrawerProps> = memo(
 
     const handleClose = useCallback(() => {
       onClose();
+      setSealedSecret(null);
     }, [onClose]);
 
     const { resetForm } = formik;
     useEffect(() => {
       if (open) {
         resetForm();
+        setSealedSecret(null);
       }
     }, [open, resetForm]);
 
