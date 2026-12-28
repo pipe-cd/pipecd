@@ -15,9 +15,12 @@
 package git
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	configv1 "github.com/pipe-cd/pipecd/pkg/configv1"
 )
@@ -87,4 +90,56 @@ Host gitlab.com
 			assert.Equal(t, tc.expectedErr, err)
 		})
 	}
+}
+
+func TestAddSSHConfig(t *testing.T) {
+	t.Parallel()
+
+	const keyContent = "fake-ssh-private-key"
+
+	t.Run("writes key and config and closes key file", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		keySrc := filepath.Join(dir, "id_rsa")
+		require.NoError(t, os.WriteFile(keySrc, []byte(keyContent), 0600))
+		cfgPath := filepath.Join(dir, "config")
+
+		keyPath, err := AddSSHConfig(configv1.PipedGit{
+			SSHKeyFile:        keySrc,
+			SSHConfigFilePath: cfgPath,
+		})
+		require.NoError(t, err)
+
+		gotKey, err := os.ReadFile(keyPath)
+		require.NoError(t, err)
+		assert.Equal(t, keyContent, string(gotKey))
+
+		gotCfg, err := os.ReadFile(cfgPath)
+		require.NoError(t, err)
+		assert.Contains(t, string(gotCfg), "IdentityFile "+keyPath)
+
+		require.NoError(t, os.Remove(keyPath))
+	})
+
+	t.Run("cleans up temp key file when config path fails to open", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		keySrc := filepath.Join(dir, "id_rsa")
+		require.NoError(t, os.WriteFile(keySrc, []byte(keyContent), 0600))
+		cfgDir := filepath.Join(dir, "config-is-a-dir")
+		require.NoError(t, os.Mkdir(cfgDir, 0700))
+
+		keyPath, err := AddSSHConfig(configv1.PipedGit{
+			SSHKeyFile:        keySrc,
+			SSHConfigFilePath: cfgDir,
+		})
+		require.Error(t, err)
+		assert.Empty(t, keyPath)
+
+		matches, globErr := filepath.Glob(filepath.Join(dir, "piped-ssh-key-*"))
+		require.NoError(t, globErr)
+		assert.Empty(t, matches)
+	})
 }
