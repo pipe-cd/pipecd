@@ -142,7 +142,7 @@ networkConfiguration:
 schedulingStrategy: REPLICA
 ```
 
-> **Note:** Due to current parsing limitations, not all fields are forwarded to `CreateService` and `UpdateService`. The fields listed below are not yet supported:
+> **Note:** Due to current parsing limitations, not all fields are forwarded to `CreateService` and `UpdateService`. These fields are not yet supported:
 >
 > - `CreateService`: `capacityProviderStrategy`, `serviceConnectConfiguration`
 > - `UpdateService`: `deploymentConfiguration`, `healthCheckGracePeriodSeconds`, `placementConstraints`, `platformVersion`, `capacityProviderStrategy`, `serviceConnectConfiguration`, `serviceRegistries`, `volumeConfigurations`
