@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
@@ -87,6 +88,17 @@ func (p *Plugin) primaryRollout(
 	if len(manifests) == 0 {
 		lp.Error("This application has no Kubernetes manifests to handle")
 		return sdk.StageStatusFailure
+	}
+
+	// With Istio, the VirtualService is managed by the traffic routing stage.
+	// Applying it here would reset the current traffic split.
+	var trafficRoutingManifests []provider.Manifest
+	if kubeconfig.DetermineKubernetesTrafficRoutingMethod(appCfg.TrafficRouting) == kubeconfig.KubernetesTrafficRoutingMethodIstio {
+		manifests, trafficRoutingManifests, err = splitIstioVirtualService(appCfg, manifests, dt.Name, lp)
+		if err != nil {
+			lp.Errorf("Failed while finding traffic routing manifest (%v)", err)
+			return sdk.StageStatusFailure
+		}
 	}
 
 	// Generate the manifests for applying.
@@ -159,7 +171,9 @@ func (p *Plugin) primaryRollout(
 
 	lp.Successf("Successfully loaded %d live resources", len(namespacedLiveResources)+len(clusterScopedLiveResources))
 
-	removeKeys := provider.FindRemoveResources(primaryManifests, namespacedLiveResources, clusterScopedLiveResources)
+	// The VirtualService was not applied above but it is still defined in Git, so keep it.
+	definedManifests := slices.Concat(primaryManifests, trafficRoutingManifests)
+	removeKeys := provider.FindRemoveResources(definedManifests, namespacedLiveResources, clusterScopedLiveResources)
 	if len(removeKeys) == 0 {
 		lp.Info("There are no live resources should be removed")
 		return sdk.StageStatusSuccess
@@ -174,6 +188,34 @@ func (p *Plugin) primaryRollout(
 	lp.Successf("Successfully deleted %d resources", deletedCount)
 
 	return sdk.StageStatusSuccess
+}
+
+// splitIstioVirtualService separates the VirtualService used for traffic routing from the other manifests.
+// It picks the same one as the traffic routing stage.
+func splitIstioVirtualService(appCfg *kubeconfig.KubernetesApplicationSpec, manifests []provider.Manifest, target string, lp sdk.StageLogPersister) (others, virtualService []provider.Manifest, err error) {
+	vsRef := appCfg.Service
+	if istioCfg := appCfg.TrafficRouting.Istio; istioCfg != nil && istioCfg.VirtualService.Name != "" {
+		vsRef = istioCfg.VirtualService
+	}
+
+	virtualServices, err := findIstioVirtualServiceManifests(manifests, vsRef)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(virtualServices) == 0 {
+		return nil, nil, fmt.Errorf("unable to find any VirtualService manifest")
+	}
+	if len(virtualServices) > 1 {
+		lp.Infof("Found %d VirtualService manifests on target %s, using the first one", len(virtualServices), target)
+	}
+
+	others = make([]provider.Manifest, 0, len(manifests)-1)
+	for _, m := range manifests {
+		if m.Key() != virtualServices[0].Key() {
+			others = append(others, m)
+		}
+	}
+	return others, virtualServices[:1], nil
 }
 
 // generatePrimaryManifests generates manifests for the PRIMARY variant.
