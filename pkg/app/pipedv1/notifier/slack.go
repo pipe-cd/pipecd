@@ -78,7 +78,7 @@ func newSlackSender(name string, cfg config.NotificationReceiverSlack, webURL st
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
-		slackClient: slackgo.New(oauthtoken),
+		slackClient: slackgo.New(strings.TrimSpace(oauthtoken)),
 		eventCh:     make(chan model.NotificationEvent, 100),
 		logger:      logger.Named("slack"),
 	}, nil
