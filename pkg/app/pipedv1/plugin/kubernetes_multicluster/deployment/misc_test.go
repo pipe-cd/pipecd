@@ -346,3 +346,136 @@ func TestFilterStageTargets(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyVariantResources(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		namespacedYAML    string
+		clusterScopedYAML string
+		wantServiceIdxs   []int
+		wantWorkloadIdxs  []int
+		wantOtherIdxs     []int
+		wantClusterIdxs   []int
+	}{
+		{
+			name: "classifies services, all builtin workloads, other namespaced resources, and cluster-scoped resources",
+			namespacedYAML: `
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-svc
+  namespace: default
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-deploy
+  namespace: default
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: my-sts
+  namespace: default
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: my-ds
+  namespace: default
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: my-rs
+  namespace: default
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+  namespace: default
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-cm
+  namespace: default
+`,
+			clusterScopedYAML: `
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: my-role
+`,
+			wantServiceIdxs:  []int{0},
+			wantWorkloadIdxs: []int{1, 2, 3, 4, 5},
+			wantOtherIdxs:    []int{6},
+			wantClusterIdxs:  []int{0},
+		},
+		{
+			name: "does not classify custom API group resources with workload kind names as workloads",
+			namespacedYAML: `
+apiVersion: custom.example.com/v1
+kind: DaemonSet
+metadata:
+  name: custom-ds
+  namespace: default
+---
+apiVersion: custom.example.com/v1
+kind: Pod
+metadata:
+  name: custom-pod
+  namespace: default
+`,
+			wantServiceIdxs:  []int{},
+			wantWorkloadIdxs: []int{},
+			wantOtherIdxs:    []int{0, 1},
+			wantClusterIdxs:  []int{},
+		},
+		{
+			name:             "empty live resources",
+			wantServiceIdxs:  []int{},
+			wantWorkloadIdxs: []int{},
+			wantOtherIdxs:    []int{},
+			wantClusterIdxs:  []int{},
+		},
+	}
+
+	keysAt := func(manifests []provider.Manifest, idxs []int) []provider.ResourceKey {
+		keys := make([]provider.ResourceKey, len(idxs))
+		for i, idx := range idxs {
+			keys[i] = manifests[idx].Key()
+		}
+		return keys
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var namespaced []provider.Manifest
+			if tt.namespacedYAML != "" {
+				var err error
+				namespaced, err = provider.ParseManifests(tt.namespacedYAML)
+				require.NoError(t, err)
+			}
+
+			var clusterScoped []provider.Manifest
+			if tt.clusterScopedYAML != "" {
+				var err error
+				clusterScoped, err = provider.ParseManifests(tt.clusterScopedYAML)
+				require.NoError(t, err)
+			}
+
+			gotServices, gotWorkloads, gotOthers, gotCluster := classifyVariantResources(namespaced, clusterScoped)
+
+			assert.Equal(t, keysAt(namespaced, tt.wantServiceIdxs), gotServices)
+			assert.Equal(t, keysAt(namespaced, tt.wantWorkloadIdxs), gotWorkloads)
+			assert.Equal(t, keysAt(namespaced, tt.wantOtherIdxs), gotOthers)
+			assert.Equal(t, keysAt(clusterScoped, tt.wantClusterIdxs), gotCluster)
+		})
+	}
+}
