@@ -44,7 +44,7 @@ func parseServiceDefinition(data []byte) (types.Service, error) {
 		obj.ClusterArn = &clusterArn
 	}
 
-	if obj.RoleArn == nil {
+	if obj.RoleArn == nil || *obj.RoleArn == "" {
 		// Rename role field to roleArn if exist
 		roleArn, err := parseServiceDefinitionForRole(data)
 		if err != nil {
@@ -52,6 +52,8 @@ func parseServiceDefinition(data []byte) (types.Service, error) {
 		}
 		if roleArn != "" {
 			obj.RoleArn = &roleArn
+		} else {
+			obj.RoleArn = nil
 		}
 	}
 
