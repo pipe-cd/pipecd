@@ -23,6 +23,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/ecs/provider"
 )
 
 func TestSync(t *testing.T) {
@@ -321,6 +323,115 @@ func TestSync(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestApplyServiceDefinition_Tagging(t *testing.T) {
+	t.Parallel()
+
+	const (
+		clusterArn = "arn:aws:ecs:us-east-1:123456789012:cluster/my-cluster"
+		serviceArn = "arn:aws:ecs:us-east-1:123456789012:service/my-cluster/my-service"
+	)
+
+	tests := []struct {
+		name         string
+		desiredTags  []types.Tag
+		wantTagCalls int
+	}{
+		{
+			name:         "skips TagResource when serviceDef.Tags is empty",
+			desiredTags:  nil,
+			wantTagCalls: 0,
+		},
+		{
+			name:         "calls TagResource when serviceDef.Tags is non-empty",
+			desiredTags:  []types.Tag{{Key: aws.String("env"), Value: aws.String("prod")}},
+			wantTagCalls: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tagCalls := 0
+			serviceDef := types.Service{
+				ClusterArn:  aws.String(clusterArn),
+				ServiceName: aws.String("my-service"),
+				ServiceArn:  aws.String(serviceArn),
+				Tags:        tc.desiredTags,
+			}
+			updated := &types.Service{
+				ClusterArn:  aws.String(clusterArn),
+				ServiceName: aws.String("my-service"),
+				ServiceArn:  aws.String(serviceArn),
+			}
+			client := happyPathClient(&types.TaskDefinition{}, updated, &types.TaskSet{}, nil)
+			client.TagResourceFunc = func(_ context.Context, arn string, tags []types.Tag) error {
+				tagCalls++
+				assert.Equal(t, serviceArn, arn)
+				assert.Equal(t, tc.desiredTags, tags)
+				return nil
+			}
+
+			got, err := applyServiceDefinition(context.Background(), &fakeLogPersister{}, client, serviceDef)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantTagCalls, tagCalls)
+			assert.Equal(t, tc.desiredTags, got.Tags)
+		})
+	}
+}
+
+func TestFindTagsToRemove(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		currentTags []types.Tag
+		desiredTags []types.Tag
+		want        []string
+	}{
+		{
+			name: "removes tags absent from desiredTags while preserving commit hash tag",
+			currentTags: []types.Tag{
+				{Key: aws.String(provider.LabelCommitHash), Value: aws.String("old-commit")},
+				{Key: aws.String("env"), Value: aws.String("prod")},
+				{Key: aws.String("stale"), Value: aws.String("val")},
+			},
+			desiredTags: []types.Tag{
+				{Key: aws.String("env"), Value: aws.String("prod")},
+			},
+			want: []string{"stale"},
+		},
+		{
+			name: "skips nil tag keys safely in currentTags and desiredTags",
+			currentTags: []types.Tag{
+				{Key: nil, Value: aws.String("orphan")},
+				{Key: aws.String("keep"), Value: aws.String("1")},
+				{Key: aws.String("drop"), Value: aws.String("2")},
+			},
+			desiredTags: []types.Tag{
+				{Key: nil, Value: aws.String("invalid")},
+				{Key: aws.String("keep"), Value: aws.String("1")},
+			},
+			want: []string{"drop"},
+		},
+		{
+			name:        "returns empty when no tags need removal",
+			currentTags: []types.Tag{{Key: aws.String("env"), Value: aws.String("prod")}},
+			desiredTags: []types.Tag{{Key: aws.String("env"), Value: aws.String("prod")}},
+			want:        nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := findTagsToRemove(tc.currentTags, tc.desiredTags)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

@@ -285,8 +285,10 @@ func applyServiceDefinition(
 				return nil, fmt.Errorf("failed to remove tags from ECS service %s: %w", *serviceDef.ServiceName, err)
 			}
 		}
-		if err := client.TagResource(ctx, *service.ServiceArn, serviceDef.Tags); err != nil {
-			return nil, fmt.Errorf("failed to update tags of ECS service %s: %w", *serviceDef.ServiceName, err)
+		if len(serviceDef.Tags) > 0 {
+			if err := client.TagResource(ctx, *service.ServiceArn, serviceDef.Tags); err != nil {
+				return nil, fmt.Errorf("failed to update tags of ECS service %s: %w", *serviceDef.ServiceName, err)
+			}
 		}
 		// Re-assign tags to service object because UpdateService API doesn't return tags.
 		service.Tags = serviceDef.Tags
@@ -305,12 +307,18 @@ func findTagsToRemove(currentTags, desiredTags []types.Tag) []string {
 	var tagsToRemove []string
 
 	// Mark all desired tags in a map for easier lookup
-	desired := make(map[string]struct{})
+	desired := make(map[string]struct{}, len(desiredTags))
 	for _, t := range desiredTags {
+		if t.Key == nil {
+			continue
+		}
 		desired[*t.Key] = struct{}{}
 	}
 
 	for _, t := range currentTags {
+		if t.Key == nil {
+			continue
+		}
 		// The commit hash tag is only replaced once a deployment succeeds, never removed.
 		if *t.Key == provider.LabelCommitHash {
 			continue

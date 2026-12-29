@@ -226,9 +226,13 @@ func TestRollBack(t *testing.T) {
 			wantErrMsg: "failed to apply service definition for service my-service",
 		},
 		{
-			name:       "fail: TagResource error",
-			taskDef:    baseTaskDef,
-			serviceDef: baseServiceDef,
+			name:    "fail: TagResource error",
+			taskDef: baseTaskDef,
+			serviceDef: func() types.Service {
+				svc := baseServiceDef
+				svc.Tags = []types.Tag{{Key: aws.String("env"), Value: aws.String("prod")}}
+				return svc
+			}(),
 			client: func() *mockECSClient {
 				m := happyPathClient(registeredTD, updatedService, newTaskSet, []types.TaskSet{})
 				m.TagResourceFunc = func(_ context.Context, _ string, _ []types.Tag) error {
