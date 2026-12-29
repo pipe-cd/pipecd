@@ -15,8 +15,11 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -389,6 +392,100 @@ func TestMakeCommentBody(t *testing.T) {
 
 			got := makeCommentBody(&tc.event, &tc.result, tc.title)
 			assert.Equal(t, string(expected), got)
+		})
+	}
+}
+
+func TestMakeCommentBody_FitsIntoGitHubComment(t *testing.T) {
+	makeApp := func(i int) ApplicationInfo {
+		return ApplicationInfo{
+			ApplicationID:      fmt.Sprintf("app-id-%d", i),
+			ApplicationName:    fmt.Sprintf("app-name-%d", i),
+			ApplicationURL:     fmt.Sprintf("https://pipecd.example.com/applications/app-id-%d?project=example", i),
+			PlannedPluginNames: "kubernetes",
+			AllPluginNames:     "kubernetes",
+		}
+	}
+	makePlanResults := func(details string) []*model.PluginPlanPreviewResult {
+		return []*model.PluginPlanPreviewResult{{
+			PluginName:   "kubernetes",
+			DeployTarget: "production",
+			PlanSummary:  []byte("0 added manifests, 1 changed manifests, 0 deleted manifests"),
+			PlanDetails:  []byte(details),
+			DiffLanguage: "diff",
+		}}
+	}
+	makeChangedApps := func(num int, details string) (apps []ApplicationResult) {
+		for i := range num {
+			apps = append(apps, ApplicationResult{
+				ApplicationInfo:   makeApp(i),
+				SyncStrategy:      "PIPELINE",
+				PluginPlanResults: makePlanResults(details),
+			})
+		}
+		return
+	}
+
+	testcases := []struct {
+		name            string
+		result          PlanPreviewResult
+		expectedApps    int
+		expectedDetails int
+		expectedOmitted int
+		truncated       bool
+	}{
+		{
+			name:            "details take all the space that is left",
+			result:          PlanPreviewResult{Applications: makeChangedApps(1, strings.Repeat("a", 64000))},
+			expectedApps:    1,
+			expectedDetails: 1,
+		},
+		{
+			name:            "length is counted in characters, not in bytes",
+			result:          PlanPreviewResult{Applications: makeChangedApps(1, strings.Repeat("\u3042", 64000))},
+			expectedApps:    1,
+			expectedDetails: 1,
+		},
+		{
+			name:            "details of the last apps do not fit",
+			result:          PlanPreviewResult{Applications: makeChangedApps(15, strings.Repeat("a", 5000))},
+			expectedApps:    15,
+			expectedDetails: 11,
+			expectedOmitted: 4,
+		},
+		{
+			name: "details of a failed app do not fit",
+			result: PlanPreviewResult{
+				Applications: makeChangedApps(1, strings.Repeat("a", 5000)),
+				FailureApplications: []FailureApplication{{
+					ApplicationInfo:   makeApp(1),
+					Reason:            "failed to get plan preview",
+					PluginPlanResults: makePlanResults(strings.Repeat("a", 70000)),
+				}},
+			},
+			expectedApps:    2,
+			expectedDetails: 1,
+			expectedOmitted: 1,
+		},
+		{
+			name:         "too many apps",
+			result:       PlanPreviewResult{Applications: makeChangedApps(1000, "")},
+			expectedApps: 1,
+			truncated:    true,
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := makeCommentBody(&githubEvent{HeadCommit: "abc"}, &tc.result, "")
+
+			assert.LessOrEqual(t, utf8.RuneCountInString(body), ghMessageLenLimit)
+			for i := range tc.expectedApps {
+				assert.Contains(t, body, fmt.Sprintf("[app-name-%d]", i))
+			}
+			assert.Equal(t, tc.expectedDetails, strings.Count(body, "<details>"))
+			assert.Equal(t, tc.expectedOmitted, strings.Count(body, detailsOmittedMessage))
+			assert.Equal(t, tc.truncated, strings.HasSuffix(body, commentTruncatedMessage))
 		})
 	}
 }
