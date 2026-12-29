@@ -126,8 +126,14 @@ export const GithubSSOForm: FC = memo(function GithubSSOForm() {
         slotProps={{
           transition: {
             onEnter: () => {
+              setClientID("");
+              setClientSecret("");
               setBaseUrl(sso?.baseUrl ?? "");
               setUploadUrl(sso?.uploadUrl ?? "");
+            },
+            onExited: () => {
+              setClientID("");
+              setClientSecret("");
             },
           },
         }}
