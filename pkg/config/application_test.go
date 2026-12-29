@@ -840,6 +840,28 @@ func TestCustomSyncConfig(t *testing.T) {
 	}
 }
 
+func TestScriptRunConfig(t *testing.T) {
+	testcases := []struct {
+		name          string
+		configFile    string
+		expectedError string
+	}{
+		{
+			name:          "missing run field",
+			configFile:    "testdata/application/script-run-without-run.yaml",
+			expectedError: "SCRIPT_RUN stage requires run field",
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := LoadFromYAML(tc.configFile)
+			require.Error(t, err)
+			require.EqualError(t, err, tc.expectedError)
+			assert.Nil(t, cfg)
+		})
+	}
+}
+
 func TestScriptSycConfiguration(t *testing.T) {
 	testcases := []struct {
 		name    string

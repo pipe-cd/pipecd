@@ -142,6 +142,11 @@ func (s *GenericApplicationSpec) Validate() error {
 					return err
 				}
 			}
+			if stage.ScriptRunStageOptions != nil {
+				if err := stage.ScriptRunStageOptions.Validate(); err != nil {
+					return err
+				}
+			}
 		}
 	}
 
