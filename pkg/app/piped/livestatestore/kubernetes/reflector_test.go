@@ -19,12 +19,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-
-	"github.com/pipe-cd/pipecd/pkg/config"
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/cache"
+
+	"github.com/pipe-cd/pipecd/pkg/config"
 )
 
 func TestResourceMatcher(t *testing.T) {
@@ -118,7 +118,11 @@ func TestReflectorOnObjectDelete(t *testing.T) {
 				logger:      zap.NewNop(),
 			}
 			r.onObjectDelete(tc.obj)
-			assert.Equal(t, tc.want, deleted != nil)
+			if tc.want {
+				assert.Same(t, obj, deleted)
+			} else {
+				assert.Nil(t, deleted)
+			}
 		})
 	}
 }
