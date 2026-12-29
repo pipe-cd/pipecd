@@ -81,6 +81,11 @@ describe("EventIndexPage", () => {
       </MemoryRouter>
     );
 
+    // MORE button should not render while the initial query is still pending.
+    expect(
+      screen.queryByRole("button", { name: UI_TEXT_MORE })
+    ).not.toBeInTheDocument();
+
     expect(await screen.findByText("event-name-0")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: UI_TEXT_MORE })

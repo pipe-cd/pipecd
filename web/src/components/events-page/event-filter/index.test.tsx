@@ -137,4 +137,51 @@ describe("EventFilter", () => {
     expect(onClearSpy).toHaveBeenCalled();
     expect(screen.queryByText("team:core")).not.toBeInTheDocument();
   });
+
+  test("retains previously seen names and labels when filtered events shrink", async () => {
+    const Wrapper = (): ReactElement => {
+      const [options, setOptions] = useState<EventFilterOptions>({});
+      const filteredEvents = events.filter((ev) => {
+        if (options.name && ev.name !== options.name) return false;
+        if (
+          options.labels &&
+          !options.labels.every((label) =>
+            ev.labelsMap.some(([k, v]) => `${k}:${v}` === label)
+          )
+        ) {
+          return false;
+        }
+        return true;
+      });
+      return (
+        <EventFilter
+          events={filteredEvents}
+          options={options}
+          onChange={setOptions}
+          onClear={() => setOptions({})}
+        />
+      );
+    };
+
+    render(<Wrapper />);
+
+    const labelsInput = screen.getByRole("combobox", { name: "Labels" });
+    await userEvent.type(labelsInput, "team:core");
+    await userEvent.click(
+      await screen.findByRole("option", { name: "team:core" })
+    );
+
+    // Filtered events now exclude event-2 ("sync-web", "env:prod"),
+    // but both suggestions remain selectable for subsequent filter updates.
+    await userEvent.type(labelsInput, "env:prod");
+    expect(
+      await screen.findByRole("option", { name: "env:prod" })
+    ).toBeInTheDocument();
+
+    const nameInput = screen.getByRole("combobox", { name: "Name" });
+    await userEvent.type(nameInput, "sync");
+    expect(
+      await screen.findByRole("option", { name: "sync-web" })
+    ).toBeInTheDocument();
+  });
 });

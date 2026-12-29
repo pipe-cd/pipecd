@@ -215,7 +215,7 @@ export const EventIndexPage: FC = () => {
             </li>
           ))}
           {isSuccess && <div ref={ref} />}
-          {!hasMore && (
+          {isSuccess && !hasMore && (
             <Button
               color="primary"
               variant="outlined"

@@ -6,7 +6,7 @@ import {
   TextField,
 } from "@mui/material";
 import Autocomplete from "@mui/material/Autocomplete";
-import { FC, memo, useCallback, useMemo } from "react";
+import { FC, memo, useCallback, useEffect, useMemo, useState } from "react";
 import { FilterView } from "~/components/filter-view";
 import LabelAutoComplete from "~/components/label-auto-complete";
 import { EVENT_STATE_TEXT } from "~/constants/event-status-text";
@@ -19,6 +19,19 @@ import { sortedSet } from "~/utils/sorted-set";
 
 const ALL_VALUE = "ALL";
 const EMPTY_LABELS: string[] = [];
+
+const collectEventLabels = (
+  events: Event.AsObject[],
+  existing: string[] = []
+): string[] => {
+  const labels = new Set<string>(existing);
+  events.forEach((event) => {
+    event.labelsMap.forEach(([key, val]) => {
+      labels.add(`${key}:${val}`);
+    });
+  });
+  return labels.size === existing.length ? existing : Array.from(labels).sort();
+};
 
 export interface EventFilterProps {
   events: Event.AsObject[];
@@ -40,21 +53,23 @@ export const EventFilter: FC<EventFilterProps> = memo(function EventFilter({
     [options, onChange]
   );
 
-  const allNames = useMemo(() => sortedSet(events.map((event) => event.name)), [
-    events,
-  ]);
+  const [allNames, setAllNames] = useState<string[]>(() =>
+    sortedSet(events.map((event) => event.name))
+  );
 
-  const allLabels = useMemo(() => {
-    const labels = new Set<string>();
-    events
-      .filter((event) => event.labelsMap.length > 0)
-      .forEach((event) => {
-        event.labelsMap.forEach((label) => {
-          labels.add(`${label[0]}:${label[1]}`);
-        });
-      });
+  const [allLabels, setAllLabels] = useState<string[]>(() =>
+    collectEventLabels(events)
+  );
 
-    return Array.from(labels).sort();
+  useEffect(() => {
+    if (events.length === 0) return;
+
+    setAllNames((prev) => {
+      const next = sortedSet([...prev, ...events.map((event) => event.name)]);
+      return next.length === prev.length ? prev : next;
+    });
+
+    setAllLabels((prev) => collectEventLabels(events, prev));
   }, [events]);
 
   const selectedLabels = useMemo(() => options.labels ?? EMPTY_LABELS, [
@@ -70,7 +85,7 @@ export const EventFilter: FC<EventFilterProps> = memo(function EventFilter({
           id="filter-event-name"
           noOptionsText="No selectable name"
           options={allNames}
-          value={options.name ?? null}
+          value={options.name || null}
           onChange={(_, newValue) => {
             handleUpdateFilterValue({
               name: newValue || undefined,
