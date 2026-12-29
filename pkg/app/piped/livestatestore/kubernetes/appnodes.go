@@ -52,7 +52,8 @@ func (a *appNodes) addManagingResource(uid string, key provider.ResourceKey, obj
 	// for the same uid. So we use the configured original API version to ignore them.
 	originalAPIVersion := obj.GetAnnotations()[provider.LabelOriginalAPIVersion]
 	if originalAPIVersion != key.APIVersion {
-		return model.KubernetesResourceStateEvent{}, false
+		event, ok, _ := a.deleteManagingResourceIfMatch(uid, key.APIVersion, now)
+		return event, ok
 	}
 
 	n := node{
@@ -96,13 +97,37 @@ func (a *appNodes) deleteManagingResource(uid string, _ provider.ResourceKey, no
 		return model.KubernetesResourceStateEvent{}, false
 	}
 
+	event := a.deleteManagingResourceLocked(uid, n, now)
+	a.mu.Unlock()
+
+	return event, true
+}
+
+// deleteManagingResourceIfMatch deletes uid only when the stored node belongs
+// to apiVersion. It reports stale when uid is tracked under a different API
+// version so callers can ignore delayed events from non-authoritative informers.
+func (a *appNodes) deleteManagingResourceIfMatch(uid, apiVersion string, now time.Time) (model.KubernetesResourceStateEvent, bool, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	n, ok := a.managingNodes[uid]
+	if !ok {
+		return model.KubernetesResourceStateEvent{}, false, false
+	}
+	if n.key.APIVersion != apiVersion {
+		return model.KubernetesResourceStateEvent{}, false, true
+	}
+
+	return a.deleteManagingResourceLocked(uid, n, now), true, false
+}
+
+func (a *appNodes) deleteManagingResourceLocked(uid string, n node, now time.Time) model.KubernetesResourceStateEvent {
 	version := &model.ApplicationLiveStateVersion{
 		Timestamp: a.version.Timestamp,
 		Index:     a.version.Index,
 	}
 	delete(a.managingNodes, uid)
 	a.updateVersion(now)
-	a.mu.Unlock()
 
 	return model.KubernetesResourceStateEvent{
 		Id:              uuid.New().String(),
@@ -111,7 +136,7 @@ func (a *appNodes) deleteManagingResource(uid string, _ provider.ResourceKey, no
 		State:           n.state,
 		SnapshotVersion: version,
 		CreatedAt:       now.Unix(),
-	}, true
+	}
 }
 
 func (a *appNodes) addDependedResource(uid string, key provider.ResourceKey, obj *unstructured.Unstructured, now time.Time) (model.KubernetesResourceStateEvent, bool) {
