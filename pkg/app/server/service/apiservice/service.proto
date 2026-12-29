@@ -304,6 +304,12 @@ message StageLog {
 
 message ListStageLogsRequest {
     string deployment_id = 1 [(validate.rules).string.min_len = 1];
+    // The ID of the stage to get logs for.
+    // Logs of all stages are returned if this is empty.
+    string stage_id = 2;
+    // The maximum number of the latest log blocks to return for each stage.
+    // All log blocks are returned if this is zero.
+    int32 tail = 3 [(validate.rules).int32.gte = 0];
 }
 
 message ListStageLogsResponse {

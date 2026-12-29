@@ -330,6 +330,17 @@ pipectl deployment logs \
     --deployment-id={DEPLOYMENT_ID}
 ```
 
+By default, all logs of all stages are returned. Use `--stage-id` to get the logs of a single stage, and `--tail` to get only the latest log blocks of each stage:
+
+```console
+pipectl deployment logs \
+    --address={CONTROL_PLANE_API_ADDRESS} \
+    --api-key={API_KEY} \
+    --deployment-id={DEPLOYMENT_ID} \
+    --stage-id={STAGE_ID} \
+    --tail=50
+```
+
 ### Registering an event for EventWatcher
 
 Register an event that can be used by EventWatcher:

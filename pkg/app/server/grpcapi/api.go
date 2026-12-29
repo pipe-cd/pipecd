@@ -687,9 +687,18 @@ func (a *API) ListStageLogs(ctx context.Context, req *apiservice.ListStageLogsRe
 		return nil, status.Error(codes.InvalidArgument, "Requested deployment does not belong to your project")
 	}
 
-	stageLogs := map[string]*apiservice.StageLog{}
+	stages := deployment.Stages
+	if req.StageId != "" {
+		stage, ok := deployment.StageMap()[req.StageId]
+		if !ok {
+			return nil, status.Error(codes.NotFound, "Requested stage does not exist in the deployment")
+		}
+		stages = []*model.PipelineStage{stage}
+	}
 
-	for _, stage := range deployment.Stages {
+	stageLogs := make(map[string]*apiservice.StageLog, len(stages))
+
+	for _, stage := range stages {
 		blocks, completed, err := a.stageLogStore.FetchLogs(ctx, deployment.Id, stage.Id, stage.RetriedCount, 0)
 		if err != nil && !errors.Is(err, stagelogstore.ErrNotFound) {
 			return nil, err
@@ -703,6 +712,10 @@ func (a *API) ListStageLogs(ctx context.Context, req *apiservice.ListStageLogsRe
 		if err != nil {
 			stageLogs[stage.Id] = &apiservice.StageLog{}
 			continue
+		}
+
+		if tail := int(req.Tail); tail > 0 && len(blocks) > tail {
+			blocks = blocks[len(blocks)-tail:]
 		}
 
 		stageLogs[stage.Id] = &apiservice.StageLog{

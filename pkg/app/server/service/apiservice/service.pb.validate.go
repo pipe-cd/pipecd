@@ -5853,6 +5853,19 @@ func (m *ListStageLogsRequest) validate(all bool) error {
 		errors = append(errors, err)
 	}
 
+	// no validation rules for StageId
+
+	if m.GetTail() < 0 {
+		err := ListStageLogsRequestValidationError{
+			field:  "Tail",
+			reason: "value must be greater than or equal to 0",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
 	if len(errors) > 0 {
 		return ListStageLogsRequestMultiError(errors)
 	}

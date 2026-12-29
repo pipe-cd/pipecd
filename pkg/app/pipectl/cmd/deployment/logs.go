@@ -31,6 +31,8 @@ type logs struct {
 	root *command
 
 	deploymentID string
+	stageID      string
+	tail         int32
 	stdout       io.Writer
 }
 
@@ -47,12 +49,19 @@ func newLogsCommand(root *command) *cobra.Command {
 
 	cmd.Flags().StringVar(&c.deploymentID, "deployment-id", c.deploymentID, "The deployment ID.")
 
+	cmd.Flags().StringVar(&c.stageID, "stage-id", c.stageID, "The ID of the stage to get logs for. Logs of all stages are returned if not specified.")
+	cmd.Flags().Int32Var(&c.tail, "tail", c.tail, "The maximum number of the latest log blocks to return for each stage. All log blocks are returned if 0.")
+
 	cmd.MarkFlagRequired("deployment-id")
 
 	return cmd
 }
 
 func (c *logs) run(ctx context.Context, input cli.Input) error {
+	if c.tail < 0 {
+		return fmt.Errorf("tail must be greater than or equal to 0, got %d", c.tail)
+	}
+
 	cli, err := c.root.clientOptions.NewClient(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to initialize client: %w", err)
@@ -61,6 +70,8 @@ func (c *logs) run(ctx context.Context, input cli.Input) error {
 
 	req := &apiservice.ListStageLogsRequest{
 		DeploymentId: c.deploymentID,
+		StageId:      c.stageID,
+		Tail:         c.tail,
 	}
 
 	resp, err := cli.ListStageLogs(ctx, req)

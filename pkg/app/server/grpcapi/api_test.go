@@ -25,6 +25,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/pipe-cd/pipecd/pkg/app/server/service/apiservice"
+	"github.com/pipe-cd/pipecd/pkg/app/server/stagelogstore"
 	"github.com/pipe-cd/pipecd/pkg/cache"
 	"github.com/pipe-cd/pipecd/pkg/cache/cachetest"
 	"github.com/pipe-cd/pipecd/pkg/datastore"
@@ -432,6 +433,132 @@ func TestListDeploymentsFilters(t *testing.T) {
 			}
 			assert.NoError(t, err)
 			assert.Equal(t, tc.expectedFilters, gotFilters)
+		})
+	}
+}
+
+type fakeStageLogStore struct {
+	stagelogstore.Store
+	logs    map[string][]*model.LogBlock
+	fetched []string
+}
+
+func (f *fakeStageLogStore) FetchLogs(_ context.Context, _, stageID string, _ int32, _ int64) ([]*model.LogBlock, bool, error) {
+	f.fetched = append(f.fetched, stageID)
+	blocks, ok := f.logs[stageID]
+	if !ok {
+		return nil, false, stagelogstore.ErrNotFound
+	}
+	return blocks, true, nil
+}
+
+func TestListStageLogs(t *testing.T) {
+	testcases := []struct {
+		name            string
+		req             *apiservice.ListStageLogsRequest
+		projectID       string
+		expected        map[string][]int64
+		expectedFetched []string
+		expectedErr     string
+	}{
+		{
+			name:            "ok: all logs of all stages are returned by default",
+			req:             &apiservice.ListStageLogsRequest{DeploymentId: "deployment-id"},
+			projectID:       "project-id",
+			expected:        map[string][]int64{"stage-1": {1, 2, 3}, "stage-2": {1}, "stage-3": {}},
+			expectedFetched: []string{"stage-1", "stage-2", "stage-3", "rollback"},
+		},
+		{
+			name:            "ok: only the requested stage is fetched",
+			req:             &apiservice.ListStageLogsRequest{DeploymentId: "deployment-id", StageId: "stage-2"},
+			projectID:       "project-id",
+			expected:        map[string][]int64{"stage-2": {1}},
+			expectedFetched: []string{"stage-2"},
+		},
+		{
+			name:            "ok: tail is applied to each stage",
+			req:             &apiservice.ListStageLogsRequest{DeploymentId: "deployment-id", Tail: 2},
+			projectID:       "project-id",
+			expected:        map[string][]int64{"stage-1": {2, 3}, "stage-2": {1}, "stage-3": {}},
+			expectedFetched: []string{"stage-1", "stage-2", "stage-3", "rollback"},
+		},
+		{
+			name:            "ok: tail equal to the number of blocks returns all of them",
+			req:             &apiservice.ListStageLogsRequest{DeploymentId: "deployment-id", StageId: "stage-1", Tail: 3},
+			projectID:       "project-id",
+			expected:        map[string][]int64{"stage-1": {1, 2, 3}},
+			expectedFetched: []string{"stage-1"},
+		},
+		{
+			name:            "ok: stage and tail are combined",
+			req:             &apiservice.ListStageLogsRequest{DeploymentId: "deployment-id", StageId: "stage-1", Tail: 1},
+			projectID:       "project-id",
+			expected:        map[string][]int64{"stage-1": {3}},
+			expectedFetched: []string{"stage-1"},
+		},
+		{
+			name:        "invalid: unknown stage",
+			req:         &apiservice.ListStageLogsRequest{DeploymentId: "deployment-id", StageId: "unknown"},
+			projectID:   "project-id",
+			expectedErr: "rpc error: code = NotFound desc = Requested stage does not exist in the deployment",
+		},
+		{
+			name:        "invalid: deployment of another project",
+			req:         &apiservice.ListStageLogsRequest{DeploymentId: "deployment-id", StageId: "stage-1"},
+			projectID:   "another-project-id",
+			expectedErr: "rpc error: code = InvalidArgument desc = Requested deployment does not belong to your project",
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			store := datastoretest.NewMockDeploymentStore(ctrl)
+			store.EXPECT().Get(gomock.Any(), "deployment-id").Return(&model.Deployment{
+				Id:        "deployment-id",
+				ProjectId: "project-id",
+				Stages: []*model.PipelineStage{
+					{Id: "stage-1", Name: "K8S_CANARY_ROLLOUT"},
+					{Id: "stage-2", Name: "K8S_PRIMARY_ROLLOUT"},
+					{Id: "stage-3", Name: "K8S_CANARY_CLEAN"},
+					{Id: "rollback", Name: model.StageRollback.String()},
+				},
+			}, nil)
+			logStore := &fakeStageLogStore{
+				logs: map[string][]*model.LogBlock{
+					"stage-1": {{Index: 1}, {Index: 2}, {Index: 3}},
+					"stage-2": {{Index: 1}},
+				},
+			}
+
+			api := &API{
+				deploymentStore: store,
+				stageLogStore:   logStore,
+				logger:          zap.NewNop(),
+			}
+			ctx := rpcauth.ContextWithAPIKey(context.TODO(), &model.APIKey{
+				ProjectId: tc.projectID,
+				Role:      model.APIKey_READ_ONLY,
+			})
+
+			resp, err := api.ListStageLogs(ctx, tc.req)
+			assert.Equal(t, tc.expectedFetched, logStore.fetched)
+			if tc.expectedErr != "" {
+				assert.EqualError(t, err, tc.expectedErr)
+				return
+			}
+			assert.NoError(t, err)
+
+			got := make(map[string][]int64, len(resp.StageLogs))
+			for id, l := range resp.StageLogs {
+				got[id] = make([]int64, 0, len(l.Blocks))
+				for _, b := range l.Blocks {
+					got[id] = append(got[id], b.Index)
+				}
+			}
+			assert.Equal(t, tc.expected, got)
 		})
 	}
 }
