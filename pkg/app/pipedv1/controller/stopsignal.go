@@ -16,6 +16,7 @@ package controller
 
 import (
 	"context"
+	"sync"
 
 	"go.uber.org/atomic"
 )
@@ -54,6 +55,7 @@ type stopSignal struct {
 	cancel func()
 	ch     chan StopSignalType
 	signal *atomic.String
+	once   sync.Once
 }
 
 func NewStopSignal() (StopSignal, StopSignalHandler) {
@@ -68,24 +70,26 @@ func NewStopSignal() (StopSignal, StopSignalHandler) {
 }
 
 func (s *stopSignal) Cancel() {
-	s.signal.Store(string(StopSignalCancel))
-	s.cancel()
-	s.ch <- StopSignalCancel
-	close(s.ch)
+	s.send(StopSignalCancel)
 }
 
 func (s *stopSignal) Timeout() {
-	s.signal.Store(string(StopSignalTimeout))
-	s.cancel()
-	s.ch <- StopSignalTimeout
-	close(s.ch)
+	s.send(StopSignalTimeout)
 }
 
 func (s *stopSignal) Terminate() {
-	s.signal.Store(string(StopSignalTerminate))
-	s.cancel()
-	s.ch <- StopSignalTerminate
-	close(s.ch)
+	s.send(StopSignalTerminate)
+}
+
+// send records the first signal and closes the channel once.
+// A second call, including one from another goroutine, is ignored.
+func (s *stopSignal) send(sig StopSignalType) {
+	s.once.Do(func() {
+		s.signal.Store(string(sig))
+		s.cancel()
+		s.ch <- sig
+		close(s.ch)
+	})
 }
 
 func (s *stopSignal) Context() context.Context {
