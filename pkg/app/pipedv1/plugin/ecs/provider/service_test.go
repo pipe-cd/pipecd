@@ -155,10 +155,43 @@ deploymentController:
 				},
 			},
 		},
+		{
+			name: "yaml format input without role leaves RoleArn nil",
+			input: `
+cluster: arn:aws:ecs:ap-northeast-1:XXXX:cluster/YYYY
+serviceName: nginx-external-canary
+desiredCount: 2
+launchType: FARGATE
+`,
+			expected: types.Service{
+				ClusterArn:   aws.String("arn:aws:ecs:ap-northeast-1:XXXX:cluster/YYYY"),
+				ServiceName:  aws.String("nginx-external-canary"),
+				DesiredCount: 2,
+				LaunchType:   types.LaunchTypeFargate,
+			},
+		},
+		{
+			name: "json format input without role leaves RoleArn nil",
+			input: `
+{
+  "clusterArn": "arn:aws:ecs:ap-northeast-1:XXXX:cluster/YYYY",
+  "serviceName": "nginx-external-canary",
+  "desiredCount": 2,
+  "launchType": "FARGATE"
+}
+`,
+			expected: types.Service{
+				ClusterArn:   aws.String("arn:aws:ecs:ap-northeast-1:XXXX:cluster/YYYY"),
+				ServiceName:  aws.String("nginx-external-canary"),
+				DesiredCount: 2,
+				LaunchType:   types.LaunchTypeFargate,
+			},
+		},
 	}
 
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := parseServiceDefinition([]byte(tc.input))
 			assert.Equal(t, tc.expectedErr, err != nil)
 			assert.Equal(t, tc.expected, got)

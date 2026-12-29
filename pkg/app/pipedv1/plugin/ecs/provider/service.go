@@ -50,7 +50,9 @@ func parseServiceDefinition(data []byte) (types.Service, error) {
 		if err != nil {
 			return types.Service{}, err
 		}
-		obj.RoleArn = &roleArn
+		if roleArn != "" {
+			obj.RoleArn = &roleArn
+		}
 	}
 
 	return obj, nil
