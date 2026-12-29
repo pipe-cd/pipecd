@@ -1,10 +1,10 @@
 import { Box } from "@mui/material";
-import { FC, memo, useEffect, useMemo, useState } from "react";
+import { FC, memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { DeploymentDetail } from "./deployment-detail";
 import { LogViewer } from "./log-viewer";
 import { Pipeline } from "./pipeline";
-import { Deployment } from "pipecd/web/model/deployment_pb";
+import { Deployment, StageStatus } from "pipecd/web/model/deployment_pb";
 import { useGetDeploymentById } from "~/queries/deployment/use-get-deployment-by-id";
 import { useGetStageLogs } from "~/queries/stage-logs/use-get-stage-logs";
 import { isDeploymentRunning } from "~/utils/is-deployment-running";
@@ -19,8 +19,15 @@ export type ActiveStageInfo = {
   name: string;
 } | null;
 
+type ManualStageSelection = {
+  deploymentId: string;
+  stageInfo: ActiveStageInfo;
+} | null;
+
 export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
-  const [activeStageInfo, setActiveStageInfo] = useState<ActiveStageInfo>(null);
+  const [manualSelection, setManualSelection] = useState<ManualStageSelection>(
+    null
+  );
   const { deploymentId } = useParams<{ deploymentId: string }>();
 
   const { data: deployment } = useGetDeploymentById(
@@ -35,6 +42,30 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
     }
   );
 
+  const defaultActiveStageInfo = useMemo<ActiveStageInfo>(() => {
+    const defaultActiveStage = findDefaultActiveStageInDeployment(deployment);
+    if (!defaultActiveStage || !deployment) {
+      return null;
+    }
+    return {
+      deploymentId: deployment.id ?? "",
+      stageId: defaultActiveStage.id,
+      name: defaultActiveStage.name,
+    };
+  }, [deployment]);
+
+  const activeStageInfo: ActiveStageInfo =
+    manualSelection && manualSelection.deploymentId === deploymentId
+      ? manualSelection.stageInfo
+      : defaultActiveStageInfo;
+
+  const activeStage = useMemo(() => {
+    return (
+      deployment?.stagesList.find((s) => s.id === activeStageInfo?.stageId) ??
+      null
+    );
+  }, [deployment, activeStageInfo]);
+
   const { data: stageLogs } = useGetStageLogs(
     {
       deployment: deployment ?? ({} as Deployment.AsObject),
@@ -48,7 +79,10 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
           ? LOG_FETCH_INTERVAL
           : false;
       },
-      enabled: !!deployment && !!activeStageInfo?.stageId,
+      enabled:
+        !!deployment &&
+        !!activeStage &&
+        activeStage.status !== StageStatus.STAGE_NOT_STARTED_YET,
       placeholderData: {
         stageId: activeStageInfo?.stageId ?? "",
         deploymentId: deployment?.id ?? "",
@@ -57,31 +91,32 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
     }
   );
 
-  useEffect(() => {
-    const defaultActiveStage = findDefaultActiveStageInDeployment(deployment);
-    if (defaultActiveStage && deployment) {
-      setActiveStageInfo({
-        deploymentId: deployment.id ?? "",
-        stageId: defaultActiveStage.id,
-        name: defaultActiveStage.name,
+  const changeActiveStage = useCallback(
+    (info: ActiveStageInfo) => {
+      if (!deploymentId) {
+        return;
+      }
+      if (
+        info &&
+        defaultActiveStageInfo &&
+        info.stageId === defaultActiveStageInfo.stageId &&
+        info.deploymentId === defaultActiveStageInfo.deploymentId
+      ) {
+        setManualSelection(null);
+        return;
+      }
+      setManualSelection({
+        deploymentId,
+        stageInfo: info,
       });
-    }
-  }, [deployment]);
-
-  // NOTE: Clear active stage when leave detail page
-  useEffect(
-    () => () => {
-      setActiveStageInfo(null);
     },
-    []
+    [deploymentId, defaultActiveStageInfo]
   );
 
-  const activeStage = useMemo(() => {
-    return (
-      deployment?.stagesList.find((s) => s.id === activeStageInfo?.stageId) ??
-      null
-    );
-  }, [deployment, activeStageInfo]);
+  // Reset manual selection when navigating to a different deployment.
+  useEffect(() => {
+    setManualSelection(null);
+  }, [deploymentId]);
 
   return (
     <Box
@@ -105,12 +140,13 @@ export const DeploymentDetailPage: FC = memo(function DeploymentDetailPage() {
         <Pipeline
           deployment={deployment}
           activeStageInfo={activeStageInfo}
-          changeActiveStage={setActiveStageInfo}
+          defaultActiveStageId={defaultActiveStageInfo?.stageId}
+          changeActiveStage={changeActiveStage}
         />
       </Box>
       <LogViewer
         stageLog={stageLogs}
-        changeActiveStage={setActiveStageInfo}
+        changeActiveStage={changeActiveStage}
         activeStage={activeStage}
       />
     </Box>
