@@ -43,17 +43,27 @@ func (p *Plugin) executeK8sMultiBaselineRolloutStage(ctx context.Context, input 
 	})
 }
 
+func resolveBaselineStageTargets(
+	lp sdk.StageLogPersister,
+	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
+	stageMultiTargets []string,
+	dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig],
+) (*sdk.ApplicationConfig[kubeconfig.KubernetesApplicationSpec], []stageTarget, bool) {
+	cfg, err := input.Request.RunningDeploymentSource.AppConfig()
+	if err != nil {
+		lp.Errorf("Failed while decoding application config (%v)", err.Error())
+		return nil, nil, false
+	}
+
+	targets := filterStageTargets(buildStageTargets(lp, dts, cfg.Spec.Input.MultiTargets), stageMultiTargets)
+	return cfg, targets, true
+}
+
 func baselineRolloutTargets(
 	lp sdk.StageLogPersister,
 	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
 	dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig],
 ) ([]stageTarget, kubeconfig.K8sBaselineRolloutStageOptions, bool) {
-	cfg, err := input.Request.RunningDeploymentSource.AppConfig()
-	if err != nil {
-		lp.Errorf("Failed while decoding application config (%v)", err.Error())
-		return nil, kubeconfig.K8sBaselineRolloutStageOptions{}, false
-	}
-
 	var stageCfg kubeconfig.K8sBaselineRolloutStageOptions
 	if len(input.Request.StageConfig) > 0 {
 		if err := json.Unmarshal(input.Request.StageConfig, &stageCfg); err != nil {
@@ -62,7 +72,10 @@ func baselineRolloutTargets(
 		}
 	}
 
-	targets := filterStageTargets(buildStageTargets(lp, dts, cfg.Spec.Input.MultiTargets), stageCfg.MultiTargets)
+	_, targets, ok := resolveBaselineStageTargets(lp, input, stageCfg.MultiTargets, dts)
+	if !ok {
+		return nil, kubeconfig.K8sBaselineRolloutStageOptions{}, false
+	}
 	return targets, stageCfg, true
 }
 
@@ -216,45 +229,29 @@ func generateBaselineManifests(appCfg *kubeconfig.KubernetesApplicationSpec, man
 	return baselineManifests, nil
 }
 
-func (p *Plugin) executeK8sMultiBaselineCleanStage(ctx context.Context, input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec], dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]) sdk.StageStatus {
-	lp := input.Client.LogPersister()
-
-	cfg, err := input.Request.TargetDeploymentSource.AppConfig()
-	if err != nil {
-		lp.Errorf("Failed while decoding application config (%v)", err)
-		return sdk.StageStatusFailure
-	}
-
+func baselineCleanTargets(
+	lp sdk.StageLogPersister,
+	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
+	dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig],
+) (*sdk.ApplicationConfig[kubeconfig.KubernetesApplicationSpec], []stageTarget, bool) {
 	var stageCfg kubeconfig.K8sBaselineCleanStageOptions
 	if len(input.Request.StageConfig) > 0 {
 		if err := json.Unmarshal(input.Request.StageConfig, &stageCfg); err != nil {
 			lp.Errorf("Failed while unmarshalling stage config (%v)", err)
-			return sdk.StageStatusFailure
+			return nil, nil, false
 		}
 	}
 
-	deployTargetMap := make(map[string]*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], len(dts))
-	for _, dt := range dts {
-		deployTargetMap[dt.Name] = dt
-	}
+	return resolveBaselineStageTargets(lp, input, stageCfg.MultiTargets, dts)
+}
 
-	targetConfigs := make([]stageTarget, 0, len(dts))
-	if len(cfg.Spec.Input.MultiTargets) == 0 {
-		for _, dt := range dts {
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt})
-		}
-	} else {
-		for _, mt := range cfg.Spec.Input.MultiTargets {
-			dt, ok := deployTargetMap[mt.Target.Name]
-			if !ok {
-				lp.Infof("Ignore multi target '%s': not matched any deployTarget", mt.Target.Name)
-				continue
-			}
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt, multiTarget: &mt})
-		}
-	}
+func (p *Plugin) executeK8sMultiBaselineCleanStage(ctx context.Context, input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec], dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]) sdk.StageStatus {
+	lp := input.Client.LogPersister()
 
-	targetConfigs = filterStageTargets(targetConfigs, stageCfg.MultiTargets)
+	cfg, targetConfigs, ok := baselineCleanTargets(lp, input, dts)
+	if !ok {
+		return sdk.StageStatusFailure
+	}
 
 	var eg errgroup.Group
 	for _, tc := range targetConfigs {

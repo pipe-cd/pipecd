@@ -448,6 +448,12 @@ func TestPlugin_executeK8sMultiBaselineCleanStage(t *testing.T) {
 		Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
 			StageName:   StageK8sMultiBaselineClean,
 			StageConfig: []byte(`{}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory:      filepath.Join("testdata", "simple"),
+				CommitHash:                "0123456789",
+				ApplicationConfig:         appCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
 			TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
 				ApplicationDirectory:      filepath.Join("testdata", "simple"),
 				CommitHash:                "0123456789",
@@ -502,6 +508,12 @@ func TestPlugin_executeK8sMultiBaselineCleanStage_multipleTargets(t *testing.T) 
 		Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
 			StageName:   StageK8sMultiBaselineClean,
 			StageConfig: []byte(`{}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory:      filepath.Join("testdata", "simple"),
+				CommitHash:                "0123456789",
+				ApplicationConfig:         appCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
 			TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
 				ApplicationDirectory:      filepath.Join("testdata", "simple"),
 				CommitHash:                "0123456789",
@@ -553,6 +565,12 @@ func TestPlugin_executeK8sMultiBaselineCleanStage_withCreateService(t *testing.T
 		Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
 			StageName:   StageK8sMultiBaselineClean,
 			StageConfig: []byte(`{}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory:      configDir,
+				CommitHash:                "0123456789",
+				ApplicationConfig:         appCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
 			TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
 				ApplicationDirectory:      configDir,
 				CommitHash:                "0123456789",
@@ -609,6 +627,12 @@ func TestPlugin_executeK8sMultiBaselineCleanStage_withoutCreateService(t *testin
 		Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
 			StageName:   StageK8sMultiBaselineClean,
 			StageConfig: []byte(`{}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory:      configDir,
+				CommitHash:                "0123456789",
+				ApplicationConfig:         appCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
 			TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
 				ApplicationDirectory:      configDir,
 				CommitHash:                "0123456789",
@@ -831,4 +855,75 @@ spec:
 	require.True(t, found)
 	assert.Equal(t, "base", labels["custom.dev/variant"])
 	assert.Equal(t, "base", manifests[0].GetAnnotations()["custom.dev/variant"])
+}
+
+func TestBaselineCleanTargets_UsesRunningAppConfig(t *testing.T) {
+	t.Parallel()
+
+	runningDir := t.TempDir()
+	targetDir := t.TempDir()
+
+	runningCfgPath := filepath.Join(runningDir, "app.pipecd.yaml")
+	targetCfgPath := filepath.Join(targetDir, "app.pipecd.yaml")
+
+	require.NoError(t, os.WriteFile(runningCfgPath, []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: KubernetesApp
+spec:
+  plugins:
+    kubernetes_multicluster:
+      variantLabel:
+        key: custom.dev/variant
+        baselineValue: base
+      input:
+        multiTargets:
+          - target:
+              name: cluster-running
+`), 0o600))
+	require.NoError(t, os.WriteFile(targetCfgPath, []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: KubernetesApp
+spec:
+  plugins:
+    kubernetes_multicluster:
+      variantLabel:
+        key: pipecd.dev/variant
+        baselineValue: baseline
+      input:
+        multiTargets:
+          - target:
+              name: cluster-target
+`), 0o600))
+
+	runningAppCfg := sdk.LoadApplicationConfigForTest[kubeconfig.KubernetesApplicationSpec](t, runningCfgPath, "kubernetes_multicluster")
+	targetAppCfg := sdk.LoadApplicationConfigForTest[kubeconfig.KubernetesApplicationSpec](t, targetCfgPath, "kubernetes_multicluster")
+
+	input := &sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
+			StageName:   StageK8sMultiBaselineClean,
+			StageConfig: []byte(`{}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory: runningDir,
+				CommitHash:           "running-commit",
+				ApplicationConfig:    runningAppCfg,
+			},
+			TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory: targetDir,
+				CommitHash:           "target-commit",
+				ApplicationConfig:    targetAppCfg,
+			},
+		},
+	}
+
+	dts := []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]{
+		{Name: "cluster-running"},
+		{Name: "cluster-target"},
+	}
+
+	cfg, targets, ok := baselineCleanTargets(logpersistertest.NewTestLogPersister(t), input, dts)
+	require.True(t, ok)
+	assert.Equal(t, "custom.dev/variant", cfg.Spec.VariantLabel.Key)
+	assert.Equal(t, "base", cfg.Spec.VariantLabel.BaselineValue)
+	require.Len(t, targets, 1)
+	assert.Equal(t, "cluster-running", targets[0].deployTarget.Name)
 }
