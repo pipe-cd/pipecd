@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
@@ -93,7 +94,7 @@ func (p *Plugin) primaryRollout(
 	// Applying it here would reset the current traffic split.
 	var trafficRoutingManifests []provider.Manifest
 	if kubeconfig.DetermineKubernetesTrafficRoutingMethod(appCfg.TrafficRouting) == kubeconfig.KubernetesTrafficRoutingMethodIstio {
-		manifests, trafficRoutingManifests, err = splitIstioVirtualService(appCfg, manifests)
+		manifests, trafficRoutingManifests, err = splitIstioVirtualService(appCfg, manifests, dt.Name, lp)
 		if err != nil {
 			lp.Errorf("Failed while finding traffic routing manifest (%v)", err)
 			return sdk.StageStatusFailure
@@ -171,7 +172,7 @@ func (p *Plugin) primaryRollout(
 	lp.Successf("Successfully loaded %d live resources", len(namespacedLiveResources)+len(clusterScopedLiveResources))
 
 	// The VirtualService was not applied above but it is still defined in Git, so keep it.
-	definedManifests := append(primaryManifests, trafficRoutingManifests...)
+	definedManifests := slices.Concat(primaryManifests, trafficRoutingManifests)
 	removeKeys := provider.FindRemoveResources(definedManifests, namespacedLiveResources, clusterScopedLiveResources)
 	if len(removeKeys) == 0 {
 		lp.Info("There are no live resources should be removed")
@@ -191,7 +192,7 @@ func (p *Plugin) primaryRollout(
 
 // splitIstioVirtualService separates the VirtualService used for traffic routing from the other manifests.
 // It picks the same one as the traffic routing stage.
-func splitIstioVirtualService(appCfg *kubeconfig.KubernetesApplicationSpec, manifests []provider.Manifest) (others, virtualService []provider.Manifest, err error) {
+func splitIstioVirtualService(appCfg *kubeconfig.KubernetesApplicationSpec, manifests []provider.Manifest, target string, lp sdk.StageLogPersister) (others, virtualService []provider.Manifest, err error) {
 	vsRef := appCfg.Service
 	if istioCfg := appCfg.TrafficRouting.Istio; istioCfg != nil && istioCfg.VirtualService.Name != "" {
 		vsRef = istioCfg.VirtualService
@@ -203,6 +204,9 @@ func splitIstioVirtualService(appCfg *kubeconfig.KubernetesApplicationSpec, mani
 	}
 	if len(virtualServices) == 0 {
 		return nil, nil, fmt.Errorf("unable to find any VirtualService manifest")
+	}
+	if len(virtualServices) > 1 {
+		lp.Infof("Found %d VirtualService manifests on target %s, using the first one", len(virtualServices), target)
 	}
 
 	others = make([]provider.Manifest, 0, len(manifests)-1)
