@@ -610,6 +610,9 @@ func TestPlugin_executeK8sRollbackStage_PreservesRetainedAndGeneratedResources(t
 					provider.LabelManagedBy:   provider.ManagedByPiped,
 					provider.LabelApplication: deployment.ApplicationID,
 				},
+				"annotations": map[string]any{
+					provider.LabelManagedBy: provider.ManagedByPiped,
+				},
 			},
 			"spec": map[string]any{
 				"accessModes": []any{"ReadWriteOnce"},
@@ -635,6 +638,9 @@ func TestPlugin_executeK8sRollbackStage_PreservesRetainedAndGeneratedResources(t
 					provider.LabelManagedBy:   provider.ManagedByPiped,
 					provider.LabelApplication: deployment.ApplicationID,
 					"pipecd.dev/variant":      "primary",
+				},
+				"annotations": map[string]any{
+					provider.LabelManagedBy: provider.ManagedByPiped,
 				},
 			},
 			"spec": map[string]any{

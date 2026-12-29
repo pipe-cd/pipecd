@@ -137,7 +137,7 @@ func (p *Plugin) pruneRollbackResources(
 	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
 	deployTargetConfig kubeconfig.KubernetesDeployTargetConfig,
 	kubectl *provider.Kubectl,
-	applier applier,
+	applier *provider.Applier,
 	runningManifests []provider.Manifest,
 	lp sdk.StageLogPersister,
 ) bool {
