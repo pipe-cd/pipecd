@@ -16,6 +16,7 @@ package deployment
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -32,6 +33,8 @@ import (
 	"github.com/pipe-cd/piped-plugin-sdk-go/toolregistry/toolregistrytest"
 
 	kubeconfig "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes_multicluster/config"
+	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes_multicluster/provider"
+	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes_multicluster/toolregistry"
 )
 
 // baselineDeployment builds a pre-created baseline Deployment for test setup.
@@ -639,4 +642,193 @@ func TestPlugin_executeK8sMultiBaselineCleanStage_withoutCreateService(t *testin
 	_, err = dynamicClient.Resource(deploymentRes).Namespace("default").Get(ctx, "simple-baseline", metav1.GetOptions{})
 	require.Error(t, err)
 	assert.True(t, k8serrors.IsNotFound(err))
+}
+
+func TestBaselineRolloutTargets_UsesRunningAppConfig(t *testing.T) {
+	t.Parallel()
+
+	runningDir := t.TempDir()
+	targetDir := t.TempDir()
+
+	runningCfgPath := filepath.Join(runningDir, "app.pipecd.yaml")
+	targetCfgPath := filepath.Join(targetDir, "app.pipecd.yaml")
+
+	require.NoError(t, os.WriteFile(runningCfgPath, []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: KubernetesApp
+spec:
+  plugins:
+    kubernetes_multicluster:
+      input:
+        multiTargets:
+          - target:
+              name: cluster-running
+`), 0o600))
+	require.NoError(t, os.WriteFile(targetCfgPath, []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: KubernetesApp
+spec:
+  plugins:
+    kubernetes_multicluster:
+      input:
+        multiTargets:
+          - target:
+              name: cluster-target
+`), 0o600))
+
+	runningAppCfg := sdk.LoadApplicationConfigForTest[kubeconfig.KubernetesApplicationSpec](t, runningCfgPath, "kubernetes_multicluster")
+	targetAppCfg := sdk.LoadApplicationConfigForTest[kubeconfig.KubernetesApplicationSpec](t, targetCfgPath, "kubernetes_multicluster")
+
+	input := &sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
+			StageName:   StageK8sMultiBaselineRollout,
+			StageConfig: []byte(`{"replicas": 1}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory: runningDir,
+				CommitHash:           "running-commit",
+				ApplicationConfig:    runningAppCfg,
+			},
+			TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory: targetDir,
+				CommitHash:           "target-commit",
+				ApplicationConfig:    targetAppCfg,
+			},
+		},
+	}
+
+	dts := []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]{
+		{Name: "cluster-running"},
+		{Name: "cluster-target"},
+	}
+
+	targets, _, ok := baselineRolloutTargets(logpersistertest.NewTestLogPersister(t), input, dts)
+	require.True(t, ok)
+	require.Len(t, targets, 1)
+	assert.Equal(t, "cluster-running", targets[0].deployTarget.Name)
+}
+
+func TestPrepareBaselineManifests_UsesRunningAppConfig(t *testing.T) {
+	t.Parallel()
+
+	runningDir := t.TempDir()
+	targetDir := t.TempDir()
+
+	runningCfgPath := filepath.Join(runningDir, "app.pipecd.yaml")
+	targetCfgPath := filepath.Join(targetDir, "app.pipecd.yaml")
+
+	require.NoError(t, os.WriteFile(filepath.Join(runningDir, "running.yaml"), []byte(`
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: running
+  template:
+    metadata:
+      labels:
+        app: running
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.0
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "target.yaml"), []byte(`
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: target
+  template:
+    metadata:
+      labels:
+        app: target
+    spec:
+      containers:
+        - name: web
+          image: nginx:2.0
+`), 0o600))
+
+	require.NoError(t, os.WriteFile(runningCfgPath, []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: KubernetesApp
+spec:
+  plugins:
+    kubernetes_multicluster:
+      variantLabel:
+        key: custom.dev/variant
+        baselineValue: base
+      input:
+        manifests:
+          - running.yaml
+`), 0o600))
+	require.NoError(t, os.WriteFile(targetCfgPath, []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: KubernetesApp
+spec:
+  plugins:
+    kubernetes_multicluster:
+      variantLabel:
+        key: pipecd.dev/variant
+        baselineValue: baseline
+      input:
+        manifests:
+          - target.yaml
+`), 0o600))
+
+	runningAppCfg := sdk.LoadApplicationConfigForTest[kubeconfig.KubernetesApplicationSpec](t, runningCfgPath, "kubernetes_multicluster")
+	targetAppCfg := sdk.LoadApplicationConfigForTest[kubeconfig.KubernetesApplicationSpec](t, targetCfgPath, "kubernetes_multicluster")
+
+	lp := logpersistertest.NewTestLogPersister(t)
+	testRegistry := toolregistrytest.NewTestToolRegistry(t)
+	input := &sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeconfig.KubernetesApplicationSpec]{
+			StageName:   StageK8sMultiBaselineRollout,
+			StageConfig: []byte(`{"replicas": 1}`),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory:      runningDir,
+				CommitHash:                "running-commit",
+				ApplicationConfig:         runningAppCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			TargetDeploymentSource: sdk.DeploymentSource[kubeconfig.KubernetesApplicationSpec]{
+				ApplicationDirectory:      targetDir,
+				CommitHash:                "target-commit",
+				ApplicationConfig:         targetAppCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			Deployment: sdk.Deployment{
+				PipedID:       "piped-id",
+				ApplicationID: "app-id",
+			},
+		},
+		Client: sdk.NewClient(nil, "kubernetes_multicluster", "app-id", "stage-id", lp, testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+
+	p := &Plugin{}
+	appCfg, manifests, ok := p.prepareBaselineManifests(
+		context.Background(),
+		lp,
+		input,
+		provider.NewLoader(toolregistry.NewRegistry(testRegistry)),
+		nil,
+		kubeconfig.K8sBaselineRolloutStageOptions{},
+	)
+	require.True(t, ok)
+	assert.Equal(t, []string{"running.yaml"}, appCfg.Input.Manifests)
+	require.Len(t, manifests, 1)
+	assert.Equal(t, "app-base", manifests[0].Name())
+
+	labels, found, err := manifests[0].NestedMap("metadata", "labels")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "base", labels["custom.dev/variant"])
+	assert.Equal(t, "base", manifests[0].GetAnnotations()["custom.dev/variant"])
 }
