@@ -108,10 +108,6 @@ func (p *Plugin) executeK8sRollbackStage(ctx context.Context, input *sdk.Execute
 
 	var failed bool
 
-	// TODO: prune resources which doesn't exist in the running manifests but exists in the target manifests.
-	// This occurs when the user adds a new resource and failed the deployment pipeline.
-	// This feature is not implemented in pipedv0, but it's nice to have it in this plugin.
-
 	lp.Info("Start removing CANARY variant resources if exists")
 	if err := deleteVariantResources(ctx, lp, kubectl, deployTargetConfig.KubeConfigPath, applier, input.Request.Deployment.ApplicationID, variantLabel, canaryVariant); err != nil {
 		lp.Errorf("Failed while deleting variant resources (%v)", err)
@@ -122,6 +118,25 @@ func (p *Plugin) executeK8sRollbackStage(ctx context.Context, input *sdk.Execute
 	if err := deleteVariantResources(ctx, lp, kubectl, deployTargetConfig.KubeConfigPath, applier, input.Request.Deployment.ApplicationID, variantLabel, baselineVariant); err != nil {
 		lp.Errorf("Failed while deleting variant resources (%v)", err)
 		failed = true
+	}
+
+	lp.Info("Start finding and pruning resources that no longer exist in the running manifests")
+	namespacedLiveResources, clusterScopedLiveResources, err := provider.GetLiveResources(ctx, kubectl, deployTargetConfig.KubeConfigPath, input.Request.Deployment.ApplicationID)
+	switch {
+	case err != nil:
+		lp.Errorf("Failed while getting live resources (%v)", err)
+		failed = true
+	case len(namespacedLiveResources)+len(clusterScopedLiveResources) > 0:
+		removeKeys := provider.FindRemoveResources(manifests, namespacedLiveResources, clusterScopedLiveResources)
+		if len(removeKeys) == 0 {
+			lp.Info("There are no live resources to prune")
+		} else {
+			lp.Infof("Start pruning %d resources", len(removeKeys))
+			deletedCount := deleteResources(ctx, lp, applier, removeKeys)
+			lp.Successf("Successfully deleted %d resources", deletedCount)
+		}
+	default:
+		lp.Info("There are no live resources to prune")
 	}
 
 	if failed {

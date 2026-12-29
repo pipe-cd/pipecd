@@ -440,3 +440,96 @@ func TestPlugin_executeK8sRollbackStage_PrunesCanaryAndBaselineVariants(t *testi
 
 	require.True(t, rollbackOk, "rollback subtest failed, aborting")
 }
+
+func TestPlugin_executeK8sRollbackStage_PrunesOrphanedResources(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	testRegistry := toolregistrytest.NewTestToolRegistry(t)
+
+	// Swap testdata/prune folders so the previous (running) commit only has
+	// the Deployment, while the failed (target) commit also added a Service.
+	runningDir := filepath.Join("testdata", "prune", "target")
+	targetDir := filepath.Join("testdata", "prune", "running")
+	runningCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(runningDir, "app.pipecd.yaml"), "kubernetes")
+	targetCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(targetDir, "app.pipecd.yaml"), "kubernetes")
+
+	dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+	plugin := &Plugin{}
+
+	runningDeploymentSource := sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      runningDir,
+		CommitHash:                "running-hash",
+		ApplicationConfig:         runningCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}
+	targetDeploymentSource := sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      targetDir,
+		CommitHash:                "target-hash",
+		ApplicationConfig:         targetCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}
+	deployment := sdk.Deployment{
+		PipedID:       "piped-id",
+		ApplicationID: "app-id",
+	}
+	deployTargets := []*sdk.DeployTarget[kubeConfigPkg.KubernetesDeployTargetConfig]{
+		{
+			Name:   "default",
+			Config: *dtConfig,
+		},
+	}
+	successResponse := &sdk.ExecuteStageResponse{
+		Status: sdk.StageStatusSuccess,
+	}
+
+	deploymentRes := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	serviceRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "services"}
+
+	// First apply target-hash so both Deployment and Service exist in the cluster.
+	syncInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:               "K8S_SYNC",
+			StageConfig:             []byte(`{}`),
+			RunningDeploymentSource: runningDeploymentSource,
+			TargetDeploymentSource:  targetDeploymentSource,
+			Deployment:              deployment,
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+	status, err := plugin.ExecuteStage(ctx, nil, deployTargets, syncInput)
+	require.NoError(t, err)
+	assert.Equal(t, successResponse, status)
+
+	_, err = dynamicClient.Resource(deploymentRes).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err, "deployment should exist before rollback")
+	_, err = dynamicClient.Resource(serviceRes).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err, "newly added service should exist before rollback")
+
+	// Roll back to running-hash (Deployment only) and verify the orphaned Service is pruned.
+	rollbackInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:               "K8S_ROLLBACK",
+			StageConfig:             []byte(``),
+			RunningDeploymentSource: runningDeploymentSource,
+			TargetDeploymentSource:  targetDeploymentSource,
+			Deployment:              deployment,
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+	status, err = plugin.ExecuteStage(ctx, nil, deployTargets, rollbackInput)
+	require.NoError(t, err)
+	assert.Equal(t, successResponse, status)
+
+	// Service added in target-hash should be pruned.
+	_, err = dynamicClient.Resource(serviceRes).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	assert.Error(t, err, "orphaned service should be pruned after rollback")
+
+	// Deployment from running-hash should still exist at running-hash.
+	dep, err := dynamicClient.Resource(deploymentRes).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err, "running deployment should still exist after rollback")
+	assert.Equal(t, "running-hash", dep.GetAnnotations()["pipecd.dev/commit-hash"])
+}
