@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,21 +104,29 @@ func TestCloneCleanupOnFailure(t *testing.T) {
 	defer c.Clean()
 
 	tmp := t.TempDir()
+	// Allocate helper dirs before redirecting TMPDIR so os.ReadDir(tmp) only
+	// observes temporary checkouts created by Clone.
+	helperDir := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 
 	remote := f.repoDir("org", "app")
 	cache := filepath.Join(c.(*client).cacheDir, "app")
+	realGitPath := c.(*client).gitPath
 	listWorktrees := func() string {
 		t.Helper()
-		out, err := exec.Command(c.(*client).gitPath, "-C", cache, "worktree", "list", "--porcelain").Output()
+		out, err := exec.Command(realGitPath, "-C", cache, "worktree", "list", "--porcelain").Output()
 		require.NoError(t, err)
 		return string(out)
 	}
-	expectedWorktrees := fmt.Sprintf("worktree %s\nbare\n\n", cache)
+	var expectedWorktrees string
 
 	// 1. Failure during worktree add (missing branch) removes the empty temp dir.
 	_, err = c.Clone(context.Background(), "app", remote, "missing", "")
 	require.ErrorContains(t, err, "failed to clone from local")
+
+	resolvedCache, err := filepath.EvalSymlinks(cache)
+	require.NoError(t, err)
+	expectedWorktrees = fmt.Sprintf("worktree %s\nbare\n\n", resolvedCache)
 
 	dirs, err := os.ReadDir(tmp)
 	require.NoError(t, err)
@@ -138,20 +147,118 @@ func TestCloneCleanupOnFailure(t *testing.T) {
 	assert.Empty(t, dirs)
 	assert.Equal(t, expectedWorktrees, listWorktrees())
 
-	// 3. Caller-provided destinations are left untouched on failure.
-	callerMissing := filepath.Join(t.TempDir(), "caller-missing")
+	// 3. removeTempWorktree does not prune unrelated worktree registrations.
+	siblingAdmin := filepath.Join(cache, "worktrees", "other")
+	require.NoError(t, os.MkdirAll(siblingAdmin, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(siblingAdmin, "gitdir"), []byte(filepath.Join(helperDir, "missing", ".git")+"\n"), 0600))
+	orphanTemp, err := os.MkdirTemp(helperDir, "orphan")
+	require.NoError(t, err)
+	removeTempWorktree(context.Background(), realGitPath, cache, orphanTemp, nil, false, zap.NewNop())
+	_, err = os.Stat(orphanTemp)
+	assert.True(t, os.IsNotExist(err))
+	_, err = os.Stat(siblingAdmin)
+	assert.NoError(t, err)
+	require.NoError(t, os.RemoveAll(siblingAdmin))
+
+	// 4. Cancellation during worktree add that leaves a locked "initializing"
+	// registration is cleaned up both with and without dest/.git present,
+	// without touching a sibling locked worktree.
+	require.NoError(t, os.Remove(lockPath))
+	siblingDir := filepath.Join(helperDir, "sibling")
+	out, err := exec.Command(realGitPath, "-C", cache, "worktree", "add", "--detach", "--lock", "--reason", "initializing", siblingDir, "master").CombinedOutput()
+	require.NoError(t, err, string(out))
+	resolvedSiblingDir, err := filepath.EvalSymlinks(siblingDir)
+	require.NoError(t, err)
+	defer func() {
+		assert.NoError(t, exec.Command(realGitPath, "-C", cache, "worktree", "remove", "--force", "--force", siblingDir).Run())
+	}()
+
+	for _, tc := range []struct {
+		name           string
+		dropDestGitDir bool
+	}{
+		{name: "with dest gitdir", dropDestGitDir: false},
+		{name: "without dest gitdir", dropDestGitDir: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wrapperDir, err := os.MkdirTemp(helperDir, "wrapper")
+			require.NoError(t, err)
+			wrapper := filepath.Join(wrapperDir, "git-cancel-add.sh")
+			readyFile := filepath.Join(wrapperDir, "ready")
+			dropLine := ""
+			if tc.dropDestGitDir {
+				dropLine = `rm -rf "$dest/.git"`
+			}
+			script := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = "fetch" ]; then
+  exit 0
+fi
+if [ "$3" = "worktree" ] && [ "$4" = "add" ]; then
+  dest="$6"
+  "%s" -C "$2" worktree add --detach --lock --reason initializing "$dest" master >/dev/null 2>&1 || exit 1
+  %s
+  : > "%s"
+  exec sleep 10
+fi
+exec "%s" "$@"
+`, realGitPath, dropLine, readyFile, realGitPath)
+			require.NoError(t, os.WriteFile(wrapper, []byte(script), 0755))
+
+			c.(*client).gitPath = wrapper
+			defer func() {
+				c.(*client).gitPath = realGitPath
+			}()
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			cloneDone := make(chan struct{})
+			watchDone := make(chan struct{})
+			go func() {
+				defer close(watchDone)
+				for {
+					if _, err := os.Stat(readyFile); err == nil {
+						cancel()
+						return
+					}
+					select {
+					case <-cloneDone:
+						return
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+			}()
+
+			_, err = c.Clone(ctx, "app", remote, "master", "")
+			close(cloneDone)
+			<-watchDone
+			require.ErrorIs(t, ctx.Err(), context.Canceled)
+			require.ErrorContains(t, err, "failed to clone from local")
+
+			dirs, err = os.ReadDir(tmp)
+			require.NoError(t, err)
+			assert.Empty(t, dirs)
+			gotWorktrees := listWorktrees()
+			assert.Contains(t, gotWorktrees, fmt.Sprintf("worktree %s\nbare\n", resolvedCache))
+			assert.Contains(t, gotWorktrees, fmt.Sprintf("worktree %s\n", resolvedSiblingDir))
+			assert.Equal(t, 2, len(strings.Split(strings.TrimSpace(gotWorktrees), "\n\n")))
+		})
+	}
+
+	// 5. Caller-provided destinations are left untouched on failure.
+	callerMissing := filepath.Join(helperDir, "caller-missing")
 	_, err = c.Clone(context.Background(), "app", remote, "missing", callerMissing)
 	require.ErrorContains(t, err, "failed to clone from local")
 	_, err = os.Stat(callerMissing)
 	assert.NoError(t, err)
 
-	callerLocked := filepath.Join(t.TempDir(), "caller-locked")
+	require.NoError(t, os.WriteFile(lockPath, nil, 0600))
+	callerLocked := filepath.Join(helperDir, "caller-locked")
 	_, err = c.Clone(context.Background(), "app", remote, "master", callerLocked)
 	require.ErrorContains(t, err, "failed to set user")
 	_, err = os.Stat(filepath.Join(callerLocked, "README.md"))
 	assert.NoError(t, err)
 
-	// 4. Removing the lock allows a subsequent clone to succeed.
+	// 6. Removing the lock allows a subsequent clone to succeed.
 	require.NoError(t, os.Remove(lockPath))
 	repo, err := c.Clone(context.Background(), "app", remote, "master", "")
 	require.NoError(t, err)

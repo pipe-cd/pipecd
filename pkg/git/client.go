@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -221,30 +222,7 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 				return
 			}
 			// Use context.Background so cleanup still runs if the caller canceled ctx.
-			if worktreeAdded {
-				if out, err := runGitCommand(context.Background(), c.gitPath, "", c.envsForRepo(remote), "-C", repoCachePath, "worktree", "remove", "--force", destination); err != nil {
-					logger.Warn("failed to remove temporary worktree",
-						zap.String("out", string(out)),
-						zap.String("repo-path", destination),
-						zap.Error(err),
-					)
-				} else {
-					return
-				}
-			}
-			if err := os.RemoveAll(destination); err != nil {
-				logger.Warn("failed to remove temporary checkout directory",
-					zap.String("repo-path", destination),
-					zap.Error(err),
-				)
-			}
-			if out, err := runGitCommand(context.Background(), c.gitPath, "", c.envsForRepo(remote), "-C", repoCachePath, "worktree", "prune"); err != nil {
-				logger.Warn("failed to prune temporary worktree",
-					zap.String("out", string(out)),
-					zap.String("repo-path", destination),
-					zap.Error(err),
-				)
-			}
+			removeTempWorktree(context.Background(), c.gitPath, repoCachePath, destination, c.envsForRepo(remote), worktreeAdded, logger)
 		}()
 	}
 
@@ -318,6 +296,80 @@ func (c *client) unlockRepo(repoID string) {
 func (c *client) envsForRepo(remote string) []string {
 	envs := c.gitEnvsByRepo[remote]
 	return append(envs, c.gitEnvs...)
+}
+
+func removeTempWorktree(ctx context.Context, gitPath, repoCachePath, destination string, envs []string, worktreeAdded bool, logger *zap.Logger) {
+	// Resolve before os.RemoveAll deletes destination so symlinked temp paths
+	// (such as /var/folders on macOS) still match the gitdir entry.
+	candidates := map[string]struct{}{
+		filepath.Clean(filepath.Join(destination, ".git")): {},
+	}
+	if resolved, err := filepath.EvalSymlinks(destination); err == nil {
+		candidates[filepath.Clean(filepath.Join(resolved, ".git"))] = struct{}{}
+	}
+
+	// Only remove the registration belonging to destination; avoid
+	// `git worktree prune`, which scans the entire mirror and can race with
+	// concurrent Repo.Copy calls.
+	worktreesDir := filepath.Join(repoCachePath, "worktrees")
+	entries, err := os.ReadDir(worktreesDir)
+	if err != nil && !os.IsNotExist(err) {
+		logger.Warn("failed to read worktrees directory during cleanup",
+			zap.String("worktrees-dir", worktreesDir),
+			zap.Error(err),
+		)
+	}
+	var adminDirs []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		adminDir := filepath.Join(worktreesDir, entry.Name())
+		raw, err := os.ReadFile(filepath.Join(adminDir, "gitdir"))
+		if err != nil {
+			continue
+		}
+		gitDir := filepath.Clean(strings.TrimRight(string(raw), "\r\n"))
+		if _, ok := candidates[gitDir]; ok {
+			adminDirs = append(adminDirs, adminDir)
+			continue
+		}
+		if resolvedDir, err := filepath.EvalSymlinks(filepath.Dir(gitDir)); err == nil {
+			if _, ok := candidates[filepath.Clean(filepath.Join(resolvedDir, filepath.Base(gitDir)))]; ok {
+				adminDirs = append(adminDirs, adminDir)
+			}
+		}
+	}
+
+	_, statErr := os.Stat(filepath.Join(destination, ".git"))
+	hasGitDir := statErr == nil
+	if worktreeAdded || (len(adminDirs) > 0 && hasGitDir) {
+		out, err := runGitCommand(ctx, gitPath, "", envs, "-C", repoCachePath, "worktree", "remove", "--force", "--force", destination)
+		if err == nil {
+			return
+		}
+		logger.Warn("failed to remove temporary worktree",
+			zap.String("out", string(out)),
+			zap.String("repo-path", destination),
+			zap.Error(err),
+		)
+	}
+
+	if err := os.RemoveAll(destination); err != nil {
+		logger.Warn("failed to remove temporary checkout directory",
+			zap.String("repo-path", destination),
+			zap.Error(err),
+		)
+	}
+	for _, adminDir := range adminDirs {
+		if err := os.RemoveAll(adminDir); err != nil {
+			logger.Warn("failed to remove temporary worktree registration",
+				zap.String("admin-dir", adminDir),
+				zap.String("repo-path", destination),
+				zap.Error(err),
+			)
+		}
+	}
 }
 
 func runGitCommand(ctx context.Context, execPath, dir string, envs []string, args ...string) ([]byte, error) {
