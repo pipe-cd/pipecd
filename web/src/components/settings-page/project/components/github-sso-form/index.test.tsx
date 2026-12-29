@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import {
   GetProjectResponse,
+  UpdateProjectSSOConfigRequest,
   UpdateProjectSSOConfigResponse,
 } from "pipecd/web/api_client/service_pb";
 import { ProjectSSOConfig } from "pipecd/web/model/project_pb";
@@ -60,10 +61,16 @@ describe("GithubSSOForm", () => {
       "https://github.example.com",
       "https://uploads.example.com"
     );
+    const savedRequests: UpdateProjectSSOConfigRequest.AsObject[] = [];
     server.use(
       createHandler<UpdateProjectSSOConfigResponse>(
         "/UpdateProjectSSOConfig",
-        () => new UpdateProjectSSOConfigResponse()
+        (reqData) => {
+          savedRequests.push(
+            UpdateProjectSSOConfigRequest.deserializeBinary(reqData).toObject()
+          );
+          return new UpdateProjectSSOConfigResponse();
+        }
       )
     );
 
@@ -83,6 +90,7 @@ describe("GithubSSOForm", () => {
         screen.queryByRole("dialog", { name: /Edit Single Sign-On/i })
       ).not.toBeInTheDocument();
     });
+    expect(savedRequests).toHaveLength(0);
 
     fireEvent.click(editButton);
     expect(await screen.findByLabelText(/Client ID/i)).toHaveValue("");
@@ -100,6 +108,14 @@ describe("GithubSSOForm", () => {
       expect(
         screen.queryByRole("dialog", { name: /Edit Single Sign-On/i })
       ).not.toBeInTheDocument();
+    });
+    await waitFor(() => expect(savedRequests).toHaveLength(1));
+    expect(savedRequests[0].sso?.github).toEqual({
+      clientId: "saved-id",
+      clientSecret: "saved-secret",
+      baseUrl: "https://github.example.com",
+      uploadUrl: "https://uploads.example.com",
+      proxyUrl: "",
     });
 
     fireEvent.click(editButton);
