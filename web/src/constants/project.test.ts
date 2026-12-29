@@ -31,6 +31,12 @@ describe("POLICIES_STRING_REGEX", () => {
     "resources=application{a=b;c:d};actions=get", // semicolon escapes the label block
     "resources=application{};actions=get", // empty label block
     "resources=application{env:pr\n\nod};actions=get", // newline injection in label value
+    "resources=application;actions=get,", // trailing comma
+    "resources=application;actions=,get", // leading comma
+    "resources=application;actions=get,,list", // empty action between commas
+    "resources=application,;actions=get", // trailing comma in resources
+    "resources=,application;actions=get", // leading comma in resources
+    "resources=application,,piped;actions=get", // empty resource between commas
   ])("does not match invalid policy: %s", (policy) => {
     expect(POLICIES_STRING_REGEX.test(policy)).toBe(false);
   });
@@ -49,6 +55,7 @@ describe("POLICIES_STRING_REGEX", () => {
     "resources=application;actions=get;", // trailing text
     "resources=application;actions=get\n\nresources=bogus;actions=get", // typo in a later policy
     "resources=application;actions=get\nresources=piped;actions=list", // no blank line between policies
+    "resources=application;actions=get\n\nresources=piped;actions=list,", // trailing comma in a later policy
   ])("does not match text with an invalid part: %j", (policies) => {
     expect(POLICIES_STRING_REGEX.test(policies)).toBe(false);
   });
