@@ -30,7 +30,7 @@ export const useInsightDeploymentFrequency24h = (
         labelsMap: [],
       });
       if (data.type == InsightResultType.MATRIX) {
-        return data.matrixList[0].dataPointsList;
+        return data.matrixList[0]?.dataPointsList ?? [];
       } else {
         return [];
       }
