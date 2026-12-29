@@ -15,9 +15,12 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLoadEventWatcher(t *testing.T) {
@@ -50,6 +53,27 @@ func TestLoadEventWatcher(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, want, got)
 	})
+
+	t.Run("rejects replacement with both yamlField and regex", func(t *testing.T) {
+		repoRoot := t.TempDir()
+		pipeDir := filepath.Join(repoRoot, SharedConfigurationDirName)
+		require.NoError(t, os.MkdirAll(pipeDir, 0o755))
+		cfg := `apiVersion: pipecd.dev/v1beta1
+kind: EventWatcher
+spec:
+  events:
+    - name: update
+      replacements:
+        - file: app.yaml
+          yamlField: '$.foo'
+          regex: 'tag=(v[0-9]+)'
+`
+		cfgPath := filepath.Join(pipeDir, "event-watcher.yaml")
+		require.NoError(t, os.WriteFile(cfgPath, []byte(cfg), 0o600))
+
+		_, err := LoadEventWatcher(repoRoot, nil, nil)
+		assert.EqualError(t, err, "failed to load config file "+cfgPath+`: event "update" has multiple fields`)
+	})
 }
 
 func TestEventWatcherValidate(t *testing.T) {
@@ -57,6 +81,7 @@ func TestEventWatcherValidate(t *testing.T) {
 		name             string
 		eventWatcherSpec EventWatcherSpec
 		wantErr          bool
+		wantErrMsg       string
 	}{
 		{
 			name: "no name given",
@@ -120,6 +145,7 @@ func TestEventWatcherValidate(t *testing.T) {
 			eventWatcherSpec: EventWatcherSpec{
 				Events: []EventWatcherEvent{
 					{
+						Name: "event-a",
 						Replacements: []EventWatcherReplacement{
 							{
 								File:      "file",
@@ -130,13 +156,15 @@ func TestEventWatcherValidate(t *testing.T) {
 					},
 				},
 			},
-			wantErr: true,
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
 		},
 		{
 			name: "both yaml and hcl given",
 			eventWatcherSpec: EventWatcherSpec{
 				Events: []EventWatcherEvent{
 					{
+						Name: "event-a",
 						Replacements: []EventWatcherReplacement{
 							{
 								File:      "file",
@@ -147,13 +175,15 @@ func TestEventWatcherValidate(t *testing.T) {
 					},
 				},
 			},
-			wantErr: true,
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
 		},
 		{
 			name: "both json and hcl given",
 			eventWatcherSpec: EventWatcherSpec{
 				Events: []EventWatcherEvent{
 					{
+						Name: "event-a",
 						Replacements: []EventWatcherReplacement{
 							{
 								File:      "file",
@@ -164,7 +194,125 @@ func TestEventWatcherValidate(t *testing.T) {
 					},
 				},
 			},
-			wantErr: true,
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
+		},
+		{
+			name: "both yaml and regex given",
+			eventWatcherSpec: EventWatcherSpec{
+				Events: []EventWatcherEvent{
+					{
+						Name: "event-a",
+						Replacements: []EventWatcherReplacement{
+							{
+								File:      "file",
+								YAMLField: "$.foo",
+								Regex:     "tag=(v[0-9]+)",
+							},
+						},
+					},
+				},
+			},
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
+		},
+		{
+			name: "both json and regex given",
+			eventWatcherSpec: EventWatcherSpec{
+				Events: []EventWatcherEvent{
+					{
+						Name: "event-a",
+						Replacements: []EventWatcherReplacement{
+							{
+								File:      "file",
+								JSONField: "$.foo",
+								Regex:     "tag=(v[0-9]+)",
+							},
+						},
+					},
+				},
+			},
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
+		},
+		{
+			name: "both hcl and regex given",
+			eventWatcherSpec: EventWatcherSpec{
+				Events: []EventWatcherEvent{
+					{
+						Name: "event-a",
+						Replacements: []EventWatcherReplacement{
+							{
+								File:     "file",
+								HCLField: "$.foo",
+								Regex:    "tag=(v[0-9]+)",
+							},
+						},
+					},
+				},
+			},
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
+		},
+		{
+			name: "three fields given",
+			eventWatcherSpec: EventWatcherSpec{
+				Events: []EventWatcherEvent{
+					{
+						Name: "event-a",
+						Replacements: []EventWatcherReplacement{
+							{
+								File:      "file",
+								YAMLField: "$.foo",
+								JSONField: "$.foo",
+								Regex:     "tag=(v[0-9]+)",
+							},
+						},
+					},
+				},
+			},
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
+		},
+		{
+			name: "second replacement has both yaml and regex",
+			eventWatcherSpec: EventWatcherSpec{
+				Events: []EventWatcherEvent{
+					{
+						Name: "event-a",
+						Replacements: []EventWatcherReplacement{
+							{
+								File:      "file-1",
+								YAMLField: "$.foo",
+							},
+							{
+								File:      "file-2",
+								YAMLField: "$.bar",
+								Regex:     "tag=(v[0-9]+)",
+							},
+						},
+					},
+				},
+			},
+			wantErr:    true,
+			wantErrMsg: `event "event-a" has multiple fields`,
+		},
+		{
+			name: "valid regex config given",
+			eventWatcherSpec: EventWatcherSpec{
+				Events: []EventWatcherEvent{
+					{
+						Name: "event-a",
+						Replacements: []EventWatcherReplacement{
+							{
+								File:  "file",
+								Regex: "tag=(v[0-9]+)",
+							},
+						},
+					},
+				},
+			},
+			wantErr: false,
 		},
 		{
 			name: "valid config given",
@@ -187,6 +335,10 @@ func TestEventWatcherValidate(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.eventWatcherSpec.Validate()
+			if tc.wantErrMsg != "" {
+				assert.EqualError(t, err, tc.wantErrMsg)
+				return
+			}
 			assert.Equal(t, tc.wantErr, err != nil)
 		})
 	}

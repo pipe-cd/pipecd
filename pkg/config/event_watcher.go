@@ -239,7 +239,7 @@ func (e *EventWatcherEvent) Validate() error {
 		if count == 0 {
 			return fmt.Errorf("event %q has a replacement with no field", e.Name)
 		}
-		if count > 2 {
+		if count > 1 {
 			return fmt.Errorf("event %q has multiple fields", e.Name)
 		}
 	}
