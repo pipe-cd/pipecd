@@ -202,6 +202,10 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 	c.lockRepo(repoID)
 	defer c.unlockRepo(repoID)
 
+	var (
+		worktreeAdded bool
+		succeeded     bool
+	)
 	if destination != "" {
 		err = os.MkdirAll(destination, os.ModePerm)
 		if err != nil {
@@ -212,6 +216,36 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 		if err != nil {
 			return nil, err
 		}
+		defer func() {
+			if succeeded {
+				return
+			}
+			// Use context.Background so cleanup still runs if the caller canceled ctx.
+			if worktreeAdded {
+				if out, err := runGitCommand(context.Background(), c.gitPath, "", c.envsForRepo(remote), "-C", repoCachePath, "worktree", "remove", "--force", destination); err != nil {
+					logger.Warn("failed to remove temporary worktree",
+						zap.String("out", string(out)),
+						zap.String("repo-path", destination),
+						zap.Error(err),
+					)
+				} else {
+					return
+				}
+			}
+			if err := os.RemoveAll(destination); err != nil {
+				logger.Warn("failed to remove temporary checkout directory",
+					zap.String("repo-path", destination),
+					zap.Error(err),
+				)
+			}
+			if out, err := runGitCommand(context.Background(), c.gitPath, "", c.envsForRepo(remote), "-C", repoCachePath, "worktree", "prune"); err != nil {
+				logger.Warn("failed to prune temporary worktree",
+					zap.String("out", string(out)),
+					zap.String("repo-path", destination),
+					zap.Error(err),
+				)
+			}
+		}()
 	}
 
 	// git worktree add [-f] [--detach] [--checkout] [--lock [--reason <string>]]
@@ -234,6 +268,7 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 		)
 		return nil, fmt.Errorf("failed to clone from local: %v", err)
 	}
+	worktreeAdded = true
 
 	r := NewRepo(destination, c.gitPath, remote, branch, c.envsForRepo(remote))
 	if c.username != "" || c.email != "" {
@@ -254,6 +289,7 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 		return nil, fmt.Errorf("failed to set remote: %v", err)
 	}
 
+	succeeded = true
 	return r, nil
 }
 

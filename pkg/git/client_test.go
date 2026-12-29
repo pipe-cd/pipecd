@@ -92,6 +92,77 @@ func TestClone(t *testing.T) {
 	assert.Equal(t, "Added note.txt", commits12[0].Message)
 }
 
+func TestCloneCleanupOnFailure(t *testing.T) {
+	f, err := newFaker()
+	require.NoError(t, err)
+	defer f.clean()
+	require.NoError(t, f.makeRepo("org", "app"))
+
+	c, err := NewClient()
+	require.NoError(t, err)
+	defer c.Clean()
+
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+
+	remote := f.repoDir("org", "app")
+	cache := filepath.Join(c.(*client).cacheDir, "app")
+	listWorktrees := func() string {
+		t.Helper()
+		out, err := exec.Command(c.(*client).gitPath, "-C", cache, "worktree", "list", "--porcelain").Output()
+		require.NoError(t, err)
+		return string(out)
+	}
+	expectedWorktrees := fmt.Sprintf("worktree %s\nbare\n\n", cache)
+
+	// 1. Failure during worktree add (missing branch) removes the empty temp dir.
+	_, err = c.Clone(context.Background(), "app", remote, "missing", "")
+	require.ErrorContains(t, err, "failed to clone from local")
+
+	dirs, err := os.ReadDir(tmp)
+	require.NoError(t, err)
+	assert.Empty(t, dirs)
+	assert.Equal(t, expectedWorktrees, listWorktrees())
+
+	// 2. Failures after worktree add (config.lock blocking setUser) remove both
+	// the checkout directory and the worktree registration.
+	lockPath := filepath.Join(cache, "config.lock")
+	require.NoError(t, os.WriteFile(lockPath, nil, 0600))
+	for i := 0; i < 3; i++ {
+		_, err = c.Clone(context.Background(), "app", remote, "master", "")
+		require.ErrorContains(t, err, "failed to set user")
+	}
+
+	dirs, err = os.ReadDir(tmp)
+	require.NoError(t, err)
+	assert.Empty(t, dirs)
+	assert.Equal(t, expectedWorktrees, listWorktrees())
+
+	// 3. Caller-provided destinations are left untouched on failure.
+	callerMissing := filepath.Join(t.TempDir(), "caller-missing")
+	_, err = c.Clone(context.Background(), "app", remote, "missing", callerMissing)
+	require.ErrorContains(t, err, "failed to clone from local")
+	_, err = os.Stat(callerMissing)
+	assert.NoError(t, err)
+
+	callerLocked := filepath.Join(t.TempDir(), "caller-locked")
+	_, err = c.Clone(context.Background(), "app", remote, "master", callerLocked)
+	require.ErrorContains(t, err, "failed to set user")
+	_, err = os.Stat(filepath.Join(callerLocked, "README.md"))
+	assert.NoError(t, err)
+
+	// 4. Removing the lock allows a subsequent clone to succeed.
+	require.NoError(t, os.Remove(lockPath))
+	repo, err := c.Clone(context.Background(), "app", remote, "master", "")
+	require.NoError(t, err)
+	defer func() {
+		assert.NoError(t, repo.Clean())
+	}()
+	commits, err := repo.ListCommits(context.Background(), "")
+	require.NoError(t, err)
+	assert.Len(t, commits, 1)
+}
+
 type faker struct {
 	dir     string
 	gitPath string
