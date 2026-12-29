@@ -149,11 +149,13 @@ func initialMetadata(s sdk.StageConfig, logger *zap.Logger) (map[string]string, 
 	switch s.Name {
 	case StageK8sMultiTrafficRouting:
 		stageCfg := kubeconfig.K8sTrafficRoutingStageOptions{}
-		if err := json.Unmarshal(s.Config, &stageCfg); err != nil {
-			if logger != nil {
-				logger.Error("failed to unmarshal stage config", zap.Error(err))
+		if len(s.Config) > 0 {
+			if err := json.Unmarshal(s.Config, &stageCfg); err != nil {
+				if logger != nil {
+					logger.Error("failed to unmarshal stage config", zap.Error(err))
+				}
+				return nil, err
 			}
-			return nil, err
 		}
 		return map[string]string{
 			sdk.MetadataKeyStageDisplay: stageCfg.DisplayString(),

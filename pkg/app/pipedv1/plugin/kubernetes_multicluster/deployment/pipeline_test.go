@@ -258,6 +258,27 @@ func Test_buildPipelineStages(t *testing.T) {
 			},
 		},
 		{
+			name: "with traffic routing stage with empty config",
+			stages: []sdk.StageConfig{
+				{
+					Name:  StageK8sMultiTrafficRouting,
+					Index: 0,
+				},
+			},
+			autoRollback: false,
+			expected: []sdk.PipelineStage{
+				{
+					Name:     StageK8sMultiTrafficRouting,
+					Index:    0,
+					Rollback: false,
+					Metadata: map[string]string{
+						sdk.MetadataKeyStageDisplay: "Primary: 0%, Canary: 0%, Baseline: 0%",
+					},
+					AvailableOperation: sdk.ManualOperationNone,
+				},
+			},
+		},
+		{
 			name: "with traffic routing stage with invalid config",
 			stages: []sdk.StageConfig{
 				{
