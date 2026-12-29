@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp/syntax"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -621,14 +622,19 @@ func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eve
 
 	// Restore the modified files on failure. The repo is shared by all events,
 	// so otherwise they would be included in the commit of the next event.
-	originals := make(map[string][]byte, len(replacements))
+	type original struct {
+		path    string
+		content []byte
+	}
+	originals := make([]original, 0, len(replacements))
 	defer func() {
 		if err == nil {
 			return
 		}
-		for path, content := range originals {
-			if restoreErr := os.WriteFile(path, content, os.ModePerm); restoreErr != nil {
-				w.logger.Error("failed to restore file", zap.String("path", path), zap.Error(restoreErr))
+		// Go backwards to end up with the first content of a file that was modified more than once.
+		for _, o := range slices.Backward(originals) {
+			if restoreErr := os.WriteFile(o.path, o.content, os.ModePerm); restoreErr != nil {
+				w.logger.Error("failed to restore file", zap.String("path", o.path), zap.Error(restoreErr))
 			}
 		}
 	}()
@@ -663,13 +669,11 @@ func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eve
 		if upToDate {
 			continue
 		}
-		if _, ok := originals[path]; !ok {
-			original, err := os.ReadFile(path)
-			if err != nil {
-				return "", fmt.Errorf("failed to read file: %w", err)
-			}
-			originals[path] = original
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("failed to read file: %w", err)
 		}
+		originals = append(originals, original{path: path, content: content})
 		if err := os.WriteFile(path, newContent, os.ModePerm); err != nil {
 			return "", fmt.Errorf("failed to write file: %w", err)
 		}

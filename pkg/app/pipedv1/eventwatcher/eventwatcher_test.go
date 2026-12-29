@@ -121,6 +121,23 @@ func TestExecute_FailedEventIsNotCommittedWithNextEvent(t *testing.T) {
 			},
 		},
 		{
+			name: "the file is also updated through a symlink",
+			configs: []eventWatcherConfig{
+				eventConfig("web", "failed",
+					config.EventWatcherReplacement{File: "values.yaml", YAMLField: "$.image"},
+					config.EventWatcherReplacement{File: "link.yaml", YAMLField: "$.sidecar"},
+					config.EventWatcherReplacement{File: "values.yaml", YAMLField: "$.missing"},
+				),
+				eventConfig("api", "succeeded",
+					config.EventWatcherReplacement{File: "values.yaml", YAMLField: "$.image"},
+				),
+			},
+			wantFiles: map[string]string{
+				"web/values.yaml": initialValues,
+				"api/values.yaml": newImage,
+			},
+		},
+		{
 			name: "the next event updates the same file",
 			configs: []eventWatcherConfig{
 				eventConfig("web", "failed",
@@ -158,6 +175,7 @@ func TestExecute_FailedEventIsNotCommittedWithNextEvent(t *testing.T) {
 			for _, app := range []string{"web", "api"} {
 				require.NoError(t, os.Mkdir(filepath.Join(source, app), 0o755))
 				require.NoError(t, os.WriteFile(filepath.Join(source, app, "values.yaml"), []byte(initialValues), 0o600))
+				require.NoError(t, os.Symlink("values.yaml", filepath.Join(source, app, "link.yaml")))
 			}
 			runGit("-C", source, "add", ".")
 			runGit("-C", source, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "Initial commit")
