@@ -44,7 +44,7 @@ func (p *plugin) executeWaitApproval(ctx context.Context, in *sdk.ExecuteStageIn
 	for {
 		select {
 		case <-ticker.C: // on ticker interval
-			if approved := p.checkApproval(ctx, opts.MinApproverNum, lp, in.Client); approved {
+			if approved := p.checkApproval(ctx, opts.Approvers, opts.MinApproverNum, lp, in.Client); approved {
 				return sdk.StageStatusSuccess
 			}
 
@@ -55,8 +55,12 @@ func (p *plugin) executeWaitApproval(ctx context.Context, in *sdk.ExecuteStageIn
 	}
 }
 
-// checkApproval checks if there are enough approval commands.
-func (p *plugin) checkApproval(ctx context.Context, minApproverNum int, lp sdk.StageLogPersister, client StageClient) bool {
+// checkApproval checks if there are enough approval commands from the configured approvers.
+func (p *plugin) checkApproval(ctx context.Context, approvers []string, minApproverNum int, lp sdk.StageLogPersister, client StageClient) bool {
+	allowed := make(map[string]struct{}, len(approvers))
+	for _, approver := range approvers {
+		allowed[approver] = struct{}{}
+	}
 	existingApprovedUsers, err := p.getApprovedUsers(ctx, client)
 	if err != nil {
 		lp.Errorf("Failed to get approved users: %v", err)
@@ -65,12 +69,19 @@ func (p *plugin) checkApproval(ctx context.Context, minApproverNum int, lp sdk.S
 	// approvedUsersMap contains previously approved users and newly approved users.
 	approvedUsersMap := make(map[string]bool)
 	for _, user := range existingApprovedUsers {
+		if _, ok := allowed[user]; !ok {
+			continue
+		}
 		approvedUsersMap[user] = true
 	}
 	for cmd, err := range client.ListStageCommands(ctx, sdk.CommandTypeApproveStage) {
 		if err != nil {
 			lp.Errorf("Failed to list stage commands: %v", err)
 			return false
+		}
+		if _, ok := allowed[cmd.Commander]; !ok {
+			lp.Infof("Ignored approval from %q because that user is not an approver", cmd.Commander)
+			continue
 		}
 		if approvedUsersMap[cmd.Commander] {
 			continue
