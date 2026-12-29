@@ -127,6 +127,20 @@ func TestApplierGroupGet(t *testing.T) {
 			want: "a",
 		},
 		{
+			name: "later route matches by name only",
+			routes: []config.KubernetesResourceRoute{
+				{
+					Match:    &config.KubernetesResourceRouteMatcher{Kind: "Service"},
+					Provider: config.KubernetesProviderMatcher{Name: "a"},
+				},
+				{
+					Match:    &config.KubernetesResourceRouteMatcher{Name: "web"},
+					Provider: config.KubernetesProviderMatcher{Name: "b"},
+				},
+			},
+			want: "b",
+		},
+		{
 			name: "no matcher matches any resource",
 			routes: []config.KubernetesResourceRoute{
 				{
