@@ -612,12 +612,26 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 }
 
 // commitFiles commits changes if the data in Git is different from the latest event.
-func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eventName, commitMsg, gitPath string, replacements []config.EventWatcherReplacement, repo git.Repo, newBranch bool) (string, error) {
+func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eventName, commitMsg, gitPath string, replacements []config.EventWatcherReplacement, repo git.Repo, newBranch bool) (_ string, err error) {
 	for _, r := range replacements {
 		if err := r.Validate(); err != nil {
 			return "", err
 		}
 	}
+
+	// Restore the modified files on failure. The repo is shared by all events,
+	// so otherwise they would be included in the commit of the next event.
+	originals := make(map[string][]byte, len(replacements))
+	defer func() {
+		if err == nil {
+			return
+		}
+		for path, content := range originals {
+			if restoreErr := os.WriteFile(path, content, os.ModePerm); restoreErr != nil {
+				w.logger.Error("failed to restore file", zap.String("path", path), zap.Error(restoreErr))
+			}
+		}
+	}()
 
 	// Determine files to be changed by comparing with the latest event.
 	changes := make(map[string][]byte, len(replacements))
@@ -648,6 +662,13 @@ func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eve
 		}
 		if upToDate {
 			continue
+		}
+		if _, ok := originals[path]; !ok {
+			original, err := os.ReadFile(path)
+			if err != nil {
+				return "", fmt.Errorf("failed to read file: %w", err)
+			}
+			originals[path] = original
 		}
 		if err := os.WriteFile(path, newContent, os.ModePerm); err != nil {
 			return "", fmt.Errorf("failed to write file: %w", err)
