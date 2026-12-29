@@ -15,6 +15,7 @@
 package deployment
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -22,13 +23,16 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/clientcmd"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
 	"github.com/pipe-cd/piped-plugin-sdk-go/logpersister/logpersistertest"
 	"github.com/pipe-cd/piped-plugin-sdk-go/toolregistry/toolregistrytest"
 
 	kubeConfigPkg "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/config"
+	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/provider"
 )
 
 func TestPlugin_executeK8sRollbackStage_NoPreviousDeployment(t *testing.T) {
@@ -384,7 +388,6 @@ func TestPlugin_executeK8sRollbackStage_PrunesCanaryAndBaselineVariants(t *testi
 		primaryCfg, err := dynamicClient.Resource(configMapRes).Namespace("default").Get(ctx, "canary-patch-weight-config", metav1.GetOptions{})
 		require.NoError(t, err, "primary configmap should exist")
 		assert.Equal(t, "target-hash", primaryCfg.GetAnnotations()["pipecd.dev/commit-hash"])
-
 	})
 	require.True(t, primaryOk, "primary rollout subtest failed, aborting")
 
@@ -531,5 +534,299 @@ func TestPlugin_executeK8sRollbackStage_PrunesOrphanedResources(t *testing.T) {
 	// Deployment from running-hash should still exist at running-hash.
 	dep, err := dynamicClient.Resource(deploymentRes).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
 	require.NoError(t, err, "running deployment should still exist after rollback")
+	assert.Equal(t, "running-hash", dep.GetAnnotations()["pipecd.dev/commit-hash"])
+}
+
+func TestPlugin_executeK8sRollbackStage_PreservesRetainedAndGeneratedResources(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	testRegistry := toolregistrytest.NewTestToolRegistry(t)
+
+	runningDir := filepath.Join("testdata", "prune", "target")
+	targetDir := filepath.Join("testdata", "prune", "running")
+	runningCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(runningDir, "app.pipecd.yaml"), "kubernetes")
+	targetCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(targetDir, "app.pipecd.yaml"), "kubernetes")
+
+	dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+	plugin := &Plugin{}
+
+	runningDeploymentSource := sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      runningDir,
+		CommitHash:                "running-hash",
+		ApplicationConfig:         runningCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}
+	targetDeploymentSource := sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      targetDir,
+		CommitHash:                "target-hash",
+		ApplicationConfig:         targetCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}
+	deployment := sdk.Deployment{
+		PipedID:       "piped-id",
+		ApplicationID: "app-id",
+	}
+	deployTargets := []*sdk.DeployTarget[kubeConfigPkg.KubernetesDeployTargetConfig]{
+		{
+			Name:   "default",
+			Config: *dtConfig,
+		},
+	}
+	successResponse := &sdk.ExecuteStageResponse{
+		Status: sdk.StageStatusSuccess,
+	}
+
+	deploymentRes := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	serviceRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "services"}
+	pvcRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumeclaims"}
+
+	// Sync target-hash (Deployment + Service).
+	syncInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:               "K8S_SYNC",
+			StageConfig:             []byte(`{}`),
+			RunningDeploymentSource: runningDeploymentSource,
+			TargetDeploymentSource:  targetDeploymentSource,
+			Deployment:              deployment,
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+	status, err := plugin.ExecuteStage(ctx, nil, deployTargets, syncInput)
+	require.NoError(t, err)
+	assert.Equal(t, successResponse, status)
+
+	// Simulate a PVC retained from an earlier prune: false deployment and
+	// a generated PRIMARY Service absent from both running and target Git manifests.
+	retainedPVC := &unstructured.Unstructured{
+		Object: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "PersistentVolumeClaim",
+			"metadata": map[string]any{
+				"name":      "retained-pvc",
+				"namespace": "default",
+				"labels": map[string]any{
+					provider.LabelManagedBy:   provider.ManagedByPiped,
+					provider.LabelApplication: deployment.ApplicationID,
+				},
+			},
+			"spec": map[string]any{
+				"accessModes": []any{"ReadWriteOnce"},
+				"resources": map[string]any{
+					"requests": map[string]any{
+						"storage": "1Gi",
+					},
+				},
+			},
+		},
+	}
+	_, err = dynamicClient.Resource(pvcRes).Namespace("default").Create(ctx, retainedPVC, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	generatedPrimarySvc := &unstructured.Unstructured{
+		Object: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "Service",
+			"metadata": map[string]any{
+				"name":      "simple-primary",
+				"namespace": "default",
+				"labels": map[string]any{
+					provider.LabelManagedBy:   provider.ManagedByPiped,
+					provider.LabelApplication: deployment.ApplicationID,
+					"pipecd.dev/variant":      "primary",
+				},
+			},
+			"spec": map[string]any{
+				"ports": []any{
+					map[string]any{"port": int64(80)},
+				},
+			},
+		},
+	}
+	_, err = dynamicClient.Resource(serviceRes).Namespace("default").Create(ctx, generatedPrimarySvc, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	// Roll back to running-hash.
+	rollbackInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:               "K8S_ROLLBACK",
+			StageConfig:             []byte(``),
+			RunningDeploymentSource: runningDeploymentSource,
+			TargetDeploymentSource:  targetDeploymentSource,
+			Deployment:              deployment,
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+	status, err = plugin.ExecuteStage(ctx, nil, deployTargets, rollbackInput)
+	require.NoError(t, err)
+	assert.Equal(t, successResponse, status)
+
+	// Service introduced by target-hash should be pruned.
+	_, err = dynamicClient.Resource(serviceRes).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	assert.Error(t, err, "service introduced by failed target should be pruned")
+
+	// Unrelated retained PVC, generated PRIMARY Service, and running Deployment must remain.
+	_, err = dynamicClient.Resource(pvcRes).Namespace("default").Get(ctx, "retained-pvc", metav1.GetOptions{})
+	require.NoError(t, err, "retained PVC should not be pruned")
+	_, err = dynamicClient.Resource(serviceRes).Namespace("default").Get(ctx, "simple-primary", metav1.GetOptions{})
+	require.NoError(t, err, "generated PRIMARY Service should not be pruned")
+	dep, err := dynamicClient.Resource(deploymentRes).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err, "running deployment should still exist after rollback")
+	assert.Equal(t, "running-hash", dep.GetAnnotations()["pipecd.dev/commit-hash"])
+}
+
+func TestPlugin_executeK8sRollbackStage_NonDefaultKubeConfigNamespace(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	testRegistry := toolregistrytest.NewTestToolRegistry(t)
+	dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+
+	// Create a non-default namespace and point kubeconfig's current-context at it.
+	const customNS = "custom-ns"
+	nsRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "namespaces"}
+	nsObj := &unstructured.Unstructured{
+		Object: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "Namespace",
+			"metadata": map[string]any{
+				"name": customNS,
+			},
+		},
+	}
+	_, err := dynamicClient.Resource(nsRes).Create(ctx, nsObj, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	rawCfg, err := clientcmd.LoadFromFile(dtConfig.KubeConfigPath)
+	require.NoError(t, err)
+	currentCtx, ok := rawCfg.Contexts[rawCfg.CurrentContext]
+	require.True(t, ok, "kubeconfig should contain current-context")
+	currentCtx.Namespace = customNS
+	customKubeConfigPath := filepath.Join(t.TempDir(), "kubeconfig")
+	require.NoError(t, clientcmd.WriteToFile(*rawCfg, customKubeConfigPath))
+	dtConfig.KubeConfigPath = customKubeConfigPath
+
+	// Build running (Deployment only) and target (Deployment + Service) dirs with no metadata.namespace.
+	const deploymentYAML = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simple
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: simple
+  template:
+    metadata:
+      labels:
+        app: simple
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.25
+`
+	const serviceYAML = `apiVersion: v1
+kind: Service
+metadata:
+  name: simple
+spec:
+  selector:
+    app: simple
+  ports:
+    - port: 80
+      targetPort: 80
+`
+
+	runningDir := t.TempDir()
+	targetDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(runningDir, "deployment.yaml"), []byte(deploymentYAML), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "deployment.yaml"), []byte(deploymentYAML), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "service.yaml"), []byte(serviceYAML), 0o600))
+
+	baseCfgPath := filepath.Join("testdata", "prune", "target", "app.pipecd.yaml")
+	appCfgBytes, err := os.ReadFile(baseCfgPath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(runningDir, "app.pipecd.yaml"), appCfgBytes, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "app.pipecd.yaml"), appCfgBytes, 0o600))
+
+	runningCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, baseCfgPath, "kubernetes")
+	runningCfg.Spec.Input.Namespace = ""
+	runningCfg.Spec.Input.Manifests = []string{"deployment.yaml"}
+	targetCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, baseCfgPath, "kubernetes")
+	targetCfg.Spec.Input.Namespace = ""
+	targetCfg.Spec.Input.Manifests = []string{"deployment.yaml", "service.yaml"}
+
+	plugin := &Plugin{}
+	runningDeploymentSource := sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      runningDir,
+		CommitHash:                "running-hash",
+		ApplicationConfig:         runningCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}
+	targetDeploymentSource := sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+		ApplicationDirectory:      targetDir,
+		CommitHash:                "target-hash",
+		ApplicationConfig:         targetCfg,
+		ApplicationConfigFilename: "app.pipecd.yaml",
+	}
+	deployment := sdk.Deployment{
+		PipedID:       "piped-id",
+		ApplicationID: "app-id",
+	}
+	deployTargets := []*sdk.DeployTarget[kubeConfigPkg.KubernetesDeployTargetConfig]{
+		{
+			Name:   "default",
+			Config: *dtConfig,
+		},
+	}
+	successResponse := &sdk.ExecuteStageResponse{
+		Status: sdk.StageStatusSuccess,
+	}
+
+	deploymentRes := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	serviceRes := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "services"}
+
+	syncInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:               "K8S_SYNC",
+			StageConfig:             []byte(`{}`),
+			RunningDeploymentSource: runningDeploymentSource,
+			TargetDeploymentSource:  targetDeploymentSource,
+			Deployment:              deployment,
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+	status, err := plugin.ExecuteStage(ctx, nil, deployTargets, syncInput)
+	require.NoError(t, err)
+	assert.Equal(t, successResponse, status)
+
+	_, err = dynamicClient.Resource(deploymentRes).Namespace(customNS).Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err, "deployment should exist in custom-ns before rollback")
+	_, err = dynamicClient.Resource(serviceRes).Namespace(customNS).Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err, "service should exist in custom-ns before rollback")
+
+	rollbackInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:               "K8S_ROLLBACK",
+			StageConfig:             []byte(``),
+			RunningDeploymentSource: runningDeploymentSource,
+			TargetDeploymentSource:  targetDeploymentSource,
+			Deployment:              deployment,
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "", "", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+	status, err = plugin.ExecuteStage(ctx, nil, deployTargets, rollbackInput)
+	require.NoError(t, err)
+	assert.Equal(t, successResponse, status)
+
+	_, err = dynamicClient.Resource(serviceRes).Namespace(customNS).Get(ctx, "simple", metav1.GetOptions{})
+	assert.Error(t, err, "orphaned service in custom-ns should be pruned after rollback")
+
+	dep, err := dynamicClient.Resource(deploymentRes).Namespace(customNS).Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err, "running deployment in custom-ns should still exist after rollback")
 	assert.Equal(t, "running-hash", dep.GetAnnotations()["pipecd.dev/commit-hash"])
 }
