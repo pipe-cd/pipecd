@@ -19,7 +19,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 
 	"github.com/pipe-cd/pipecd/pkg/filestore"
 	"github.com/pipe-cd/pipecd/pkg/model"
@@ -43,23 +45,30 @@ func (f *stageLogFileStore) Get(ctx context.Context, deploymentID, stageID strin
 	defer reader.Close()
 
 	blocks := make([]*model.LogBlock, 0)
-	scanner := bufio.NewScanner(reader)
+	br := bufio.NewReader(reader)
 
 	completed := false
-	for scanner.Scan() {
-		data := scanner.Bytes()
-		if len(data) == 0 {
-			continue
+	for {
+		line, readErr := br.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return lf, readErr
 		}
-		if bytes.Equal(data, eol) {
-			completed = true
+		data := bytes.TrimSuffix(line, []byte("\n"))
+		data = bytes.TrimSuffix(data, []byte("\r"))
+		if len(data) > 0 {
+			if bytes.Equal(data, eol) {
+				completed = true
+				break
+			}
+			var lb model.LogBlock
+			if err := json.Unmarshal(data, &lb); err != nil {
+				return lf, err
+			}
+			blocks = append(blocks, &lb)
+		}
+		if errors.Is(readErr, io.EOF) {
 			break
 		}
-		var lb model.LogBlock
-		if err := json.Unmarshal(data, &lb); err != nil {
-			return lf, err
-		}
-		blocks = append(blocks, &lb)
 	}
 
 	lf.Blocks = blocks
