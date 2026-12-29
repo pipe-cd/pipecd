@@ -13,7 +13,10 @@ import {
   ApplicationSyncStatus,
   ApplicationSyncStatusKey,
 } from "~/types/applications";
-import { ApplicationsFilterOptions } from "~/queries/applications/use-get-applications";
+import {
+  ApplicationsFilterOptions,
+  useGetApplications,
+} from "~/queries/applications/use-get-applications";
 
 export interface ApplicationFilterProps {
   applications: Application.AsObject[];
@@ -33,9 +36,11 @@ export const ApplicationFilter: FC<ApplicationFilterProps> = memo(
       onChange({ ...options, ...optionPart });
     };
 
+    const { data: unfilteredApplications = [] } = useGetApplications();
+
     const allLabels = useMemo(() => {
       const labels = new Set<string>();
-      applications
+      [...unfilteredApplications, ...applications]
         .filter((app) => app.labelsMap.length > 0)
         .forEach((app) => {
           app.labelsMap.forEach((label) => {
@@ -43,7 +48,7 @@ export const ApplicationFilter: FC<ApplicationFilterProps> = memo(
           });
         });
       return Array.from(labels).sort();
-    }, [applications]);
+    }, [applications, unfilteredApplications]);
 
     const selectedLabels = useMemo(() => options.labels ?? EMPTY_LABELS, [
       options.labels,
