@@ -1,14 +1,7 @@
-import {
-  Box,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
-  TextField,
-} from "@mui/material";
-import Autocomplete from "@mui/material/Autocomplete";
-import { FC, memo, useState, useEffect } from "react";
+import { Box, FormControl, InputLabel, MenuItem, Select } from "@mui/material";
+import { FC, memo, useMemo } from "react";
 import { FilterView } from "~/components/filter-view";
+import LabelAutoComplete from "~/components/label-auto-complete";
 import { APPLICATION_KIND_TEXT } from "~/constants/application-kind";
 import { APPLICATION_SYNC_STATUS_TEXT } from "~/constants/application-sync-status-text";
 import { ApplicationAutocomplete } from "./application-autocomplete";
@@ -30,6 +23,7 @@ export interface ApplicationFilterProps {
 }
 
 const ALL_VALUE = "ALL";
+const EMPTY_LABELS: string[] = [];
 
 export const ApplicationFilter: FC<ApplicationFilterProps> = memo(
   function ApplicationFilter({ options, onChange, onClear, applications }) {
@@ -39,28 +33,24 @@ export const ApplicationFilter: FC<ApplicationFilterProps> = memo(
       onChange({ ...options, ...optionPart });
     };
 
-    const [allLabels, setAllLabels] = useState(new Array<string>());
-    const [selectedLabels, setSelectedLabels] = useState(new Array<string>());
-
-    useEffect(() => {
+    const allLabels = useMemo(() => {
       const labels = new Set<string>();
       applications
         .filter((app) => app.labelsMap.length > 0)
-        .map((app) => {
-          app.labelsMap.map((label) => {
+        .forEach((app) => {
+          app.labelsMap.forEach((label) => {
             labels.add(`${label[0]}:${label[1]}`);
           });
         });
-      setAllLabels(Array.from(labels));
+      return Array.from(labels).sort();
     }, [applications]);
 
+    const selectedLabels = useMemo(() => options.labels ?? EMPTY_LABELS, [
+      options.labels,
+    ]);
+
     return (
-      <FilterView
-        onClear={() => {
-          onClear();
-          setSelectedLabels([]);
-        }}
-      >
+      <FilterView onClear={onClear}>
         <Box
           sx={{
             mt: 4,
@@ -177,37 +167,14 @@ export const ApplicationFilter: FC<ApplicationFilterProps> = memo(
           </Select>
         </FormControl>
         <FormControl fullWidth sx={{ mt: 4 }} variant="outlined">
-          <Autocomplete
-            multiple
-            autoHighlight
-            id="labels"
-            noOptionsText="No selectable labels"
+          <LabelAutoComplete
+            value={selectedLabels}
             options={allLabels}
-            value={options.labels ?? selectedLabels}
-            onInputChange={(_, value) => {
-              const label = value.split(":");
-              if (label.length !== 2) return;
-              if (label[0].length === 0) return;
-              if (label[1].length === 0) return;
-              setAllLabels([value]);
-            }}
-            onChange={(_, newValue) => {
-              setAllLabels([]);
-              setSelectedLabels(newValue);
+            onChange={(newLabels) => {
               handleUpdateFilterValue({
-                labels: newValue,
+                labels: newLabels.length > 0 ? newLabels : undefined,
               });
             }}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                variant="outlined"
-                label="Labels"
-                margin="dense"
-                placeholder="key:value"
-                fullWidth
-              />
-            )}
           />
         </FormControl>
       </FilterView>
