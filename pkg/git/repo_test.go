@@ -400,6 +400,105 @@ func TestGetCommitForRev(t *testing.T) {
 	assert.Equal(t, commits[0].Hash, commit.Hash)
 }
 
+func TestPull(t *testing.T) {
+	t.Parallel()
+
+	testcases := []struct {
+		name string
+		// The commands that a developer runs after piped cloned the repository.
+		commands [][]string
+		expected string
+	}{
+		{
+			name:     "no change",
+			expected: "second",
+		},
+		{
+			name: "a new commit",
+			commands: [][]string{
+				{"commit", "--allow-empty", "-m", "third"},
+				{"push", "origin", "main"},
+			},
+			expected: "third",
+		},
+		{
+			name: "the last commit was amended",
+			commands: [][]string{
+				{"commit", "--allow-empty", "--amend", "-m", "second amended"},
+				{"push", "--force", "origin", "main"},
+			},
+			expected: "second amended",
+		},
+		{
+			name: "the last commit was removed",
+			commands: [][]string{
+				{"reset", "--hard", "HEAD~1"},
+				{"push", "--force", "origin", "main"},
+			},
+			expected: "first",
+		},
+		{
+			name: "the last commit was removed and another one was added",
+			commands: [][]string{
+				{"reset", "--hard", "HEAD~1"},
+				{"commit", "--allow-empty", "-m", "third"},
+				{"push", "--force", "origin", "main"},
+			},
+			expected: "third",
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				ctx       = context.Background()
+				dir       = t.TempDir()
+				remote    = filepath.Join(dir, "remote")
+				developer = filepath.Join(dir, "developer")
+			)
+			git := func(dir string, args ...string) {
+				cmd := exec.Command("git", append([]string{"-c", "user.name=test", "-c", "user.email=test@example.com"}, args...)...)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				require.NoError(t, err, string(out))
+			}
+			git(dir, "init", "--bare", "--initial-branch=main", remote)
+			git(dir, "init", "--initial-branch=main", developer)
+			git(developer, "remote", "add", "origin", remote)
+			for i, message := range []string{"first", "second"} {
+				require.NoError(t, os.WriteFile(filepath.Join(developer, "file.txt"), []byte(message), os.ModePerm))
+				git(developer, "add", "file.txt")
+				git(developer, "commit", "-m", message)
+				if i == 1 {
+					git(developer, "push", "origin", "main")
+				}
+			}
+
+			c, err := NewClient()
+			require.NoError(t, err)
+			defer c.Clean()
+			r, err := c.Clone(ctx, "repo-id", remote, "main", filepath.Join(dir, "piped"))
+			require.NoError(t, err)
+
+			for _, args := range tc.commands {
+				git(developer, args...)
+			}
+			require.NoError(t, r.Pull(ctx, "main"))
+
+			commit, err := r.GetLatestCommit(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, commit.Message)
+
+			expectedContent, err := os.ReadFile(filepath.Join(developer, "file.txt"))
+			require.NoError(t, err)
+			content, err := os.ReadFile(filepath.Join(r.GetPath(), "file.txt"))
+			require.NoError(t, err)
+			assert.Equal(t, string(expectedContent), string(content))
+		})
+	}
+}
+
 func TestCleanPath(t *testing.T) {
 	faker, err := newFaker()
 	require.NoError(t, err)
