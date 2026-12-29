@@ -6,7 +6,7 @@
 - [Go 1.26 or later](https://go.dev/)
 - [NodeJS v24.10.0 or later](https://nodejs.org/en/)
 - [Docker](https://www.docker.com/)
-- [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) (If you want to run Control Plane locally)
+- Local Kubernetes cluster ([kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation), K3d, K3s, Minikube, MicroK8s, or a local Docker Kubernetes runtime, if you want to run Control Plane locally)
 - [helm 3.8](https://helm.sh/docs/intro/install/) (If you want to run Control Plane locally)
 
 ## Repositories
@@ -30,6 +30,8 @@ For the full list of available commands, please see the Makefile at the root of 
     ```
 
     Once it is no longer used, run `make down/local-cluster` to delete it.
+
+    If you are already running K3d, K3s, Minikube, MicroK8s, or a local Docker Kubernetes runtime, you can skip `make up/local-cluster`; `make run/controlplane` detects the active cluster automatically (or accepts `CLUSTER_TYPE`).
 
 2. Install the web dependencies module
 

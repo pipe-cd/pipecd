@@ -214,6 +214,23 @@ spec:
       {{- if or .Values.serviceAccount.create .Values.serviceAccount.name }}
       serviceAccountName: {{ include "pipecd.serviceAccountName" . }}
       {{- end }}
+      {{- if .Values.localStorageVolumes.enabled }}
+      initContainers:
+        - name: volume-permissions
+          image: redis:{{ .Values.cache.imageTag }}
+          imagePullPolicy: IfNotPresent
+          # The host path is created by the kubelet as root, so ensure the redis user can write to it.
+          command:
+            - chown
+            - -R
+            - redis:redis
+            - /data
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+      {{- end }}
       containers:
         - name: cache
           image: redis:{{ .Values.cache.imageTag }}
@@ -365,6 +382,23 @@ spec:
     spec:
       {{- if or .Values.serviceAccount.create .Values.serviceAccount.name }}
       serviceAccountName: {{ include "pipecd.serviceAccountName" . }}
+      {{- end }}
+      {{- if .Values.localStorageVolumes.enabled }}
+      initContainers:
+        - name: volume-permissions
+          image: {{ .Values.mysql.image }}:{{ .Values.mysql.imageTag }}
+          imagePullPolicy: IfNotPresent
+          # The host path is created by the kubelet as root, so ensure the mysql user can write to it.
+          command:
+            - chown
+            - -R
+            - mysql:mysql
+            - /var/lib/mysql
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
       {{- end }}
       containers:
         - name: mysql

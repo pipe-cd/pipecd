@@ -43,7 +43,7 @@ PipeCD consists of several components:
 - Node.js and Yarn (for web development)
 - Docker
 - kubectl
-- kind (Kubernetes in Docker)
+- A local Kubernetes cluster: kind, K3d, K3s, Minikube, MicroK8s, or a local Docker Kubernetes runtime
 
 ### Starting a Local Environment
 
@@ -56,13 +56,13 @@ make update/web-deps
 
 > Starting a local environment may fail if dependencies are not up to date.
 
-#### 2. Start Local Cluster and Registry
+#### 2. Start Local Cluster and Registry (Kind)
+
+For **Kind**, run `make up/local-cluster` to create the `pipecd` Kubernetes namespace, start a local registry, and launch the cluster:
 
 ```bash
 make up/local-cluster
 ```
-
-This creates the `pipecd` Kubernetes namespace and starts a local registry.
 
 To clean up later:
 
@@ -70,13 +70,15 @@ To clean up later:
 make down/local-cluster
 ```
 
+If you are already using **K3d**, **K3s**, **Minikube**, **MicroK8s**, or a local Docker Kubernetes runtime (such as Docker Desktop, OrbStack, or Rancher Desktop), skip this step. `make run/controlplane` detects the active cluster and loads the built image directly instead of pushing to `localhost:5001` (override with `CLUSTER_TYPE` or `CONTROL_PLANE_IMAGE_REPO` when needed).
+
 #### 3. Run Control Plane
 
 ```bash
 make run/controlplane
 ```
 
-To stop:
+To stop and uninstall the Helm release on any cluster:
 
 ```bash
 make stop/controlplane
@@ -162,7 +164,7 @@ make build/go       # Build Go binaries
 
 2. **Use descriptive titles** — Follow commit message style: present tense, capitalize first letter
 
-   ```
+   ```text
    Add imports to Terraform plan result
    ```
 

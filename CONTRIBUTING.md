@@ -227,21 +227,17 @@ Note: While working with the PipeCD codebase, you may refer to [Makefile](./Make
 
 Run `make update/go-deps` and `make update/web-deps` to update the dependencies. Starting a local development environment might fail with errors if the dependencies are not up to date.
 
-#### Starting a local registry
+#### Starting a local cluster and registry
 
-In order to start a local development environment, a registry needs to be running locally.
+For **Kind**, a local registry needs to be running alongside the cluster. Run `make up/local-cluster` to create the `pipecd` Kubernetes namespace, start a local registry on `localhost:5001`, and launch the Kind cluster. Run `make down/local-cluster` to stop and delete the registry and cluster when finished.
 
-Run `make up/local-cluster` to start a local registry.
-
-This will create the kubernetes namespace `pipecd` if it does not exist and start a local registry in the namespace which can then be accessed by other components.
-
-When cleaning up, run `make down/local-cluster` to stop and delete the registry and the cluster.
+If you are already running **K3d**, **K3s**, **Minikube**, **MicroK8s**, or a local Docker Kubernetes runtime (such as Docker Desktop, OrbStack, or Rancher Desktop), you can skip `make up/local-cluster`. `make run/controlplane` inspects the active `kubectl` context and loads or imports the built image into your cluster instead of pushing to `localhost:5001`. You can also set `CLUSTER_TYPE` (for example, `kind`, `k3d`, `k3s`, `minikube`, `microk8s`, `local`, or `registry`) or `CONTROL_PLANE_IMAGE_REPO` explicitly.
 
 #### Run PipeCD Control Plane
 
-Run `make run/controlplane` to run PipeCD Control Plane using your local code changes. This will build and run PipeCD Control Plane.
+Run `make run/controlplane` to build and run the PipeCD Control Plane using your local code changes on the active cluster.
 
-Run `make stop/controlplane` to stop PipeCD Control Plane.
+Run `make stop/controlplane` to uninstall the PipeCD Control Plane Helm release from your cluster.
 
 #### Port Forward
 
