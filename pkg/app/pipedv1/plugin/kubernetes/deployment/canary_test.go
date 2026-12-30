@@ -16,6 +16,7 @@ package deployment
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,6 +36,7 @@ import (
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
 	"github.com/pipe-cd/piped-plugin-sdk-go/logpersister/logpersistertest"
 	"github.com/pipe-cd/piped-plugin-sdk-go/toolregistry/toolregistrytest"
+	"github.com/pipe-cd/piped-plugin-sdk-go/unit"
 
 	kubeconfig "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/config"
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/provider"
@@ -1099,6 +1102,80 @@ data:
 			got, err := patchManifests(tc.manifests, tc.patches, patchManifest)
 			assert.Equal(t, tc.expectedError, err)
 			assert.Equal(t, tc.expected, got)
+		})
+	}
+}
+
+func TestGenerateVariantManifests_replicas(t *testing.T) {
+	t.Parallel()
+
+	const deployment = `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simple
+spec:
+  %s
+  selector:
+    matchLabels:
+      app: simple
+  template:
+    metadata:
+      labels:
+        app: simple
+    spec:
+      containers:
+        - name: helloworld
+          image: ghcr.io/pipe-cd/helloworld:v0.32.0
+`
+
+	testcases := []struct {
+		name         string
+		specReplicas string
+		replicas     unit.Replicas
+		want         int32
+	}{
+		{
+			name:         "number",
+			specReplicas: "replicas: 4",
+			replicas:     unit.Replicas{Number: 2},
+			want:         2,
+		},
+		{
+			name:         "percentage",
+			specReplicas: "replicas: 4",
+			replicas:     unit.Replicas{Number: 50, IsPercentage: true},
+			want:         2,
+		},
+		{
+			name:     "number without spec.replicas",
+			replicas: unit.Replicas{Number: 3},
+			want:     3,
+		},
+		{
+			name:     "percentage without spec.replicas",
+			replicas: unit.Replicas{Number: 50, IsPercentage: true},
+			want:     1,
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			manifests := mustParseManifests(t, fmt.Sprintf(deployment, tc.specReplicas))
+			appCfg := &kubeconfig.KubernetesApplicationSpec{}
+
+			canary, err := (&Plugin{}).generateCanaryManifests(appCfg, manifests, kubeconfig.K8sCanaryRolloutStageOptions{Replicas: tc.replicas}, "pipecd.dev/variant", "canary")
+			require.NoError(t, err)
+			baseline, err := generateBaselineManifests(appCfg, manifests, kubeconfig.K8sBaselineRolloutStageOptions{Replicas: tc.replicas}, "pipecd.dev/variant", "baseline")
+			require.NoError(t, err)
+
+			for _, m := range append(canary, baseline...) {
+				var d appsv1.Deployment
+				require.NoError(t, m.ConvertToStructuredObject(&d))
+				assert.Equal(t, tc.want, *d.Spec.Replicas, m.Name())
+			}
 		})
 	}
 }

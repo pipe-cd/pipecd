@@ -183,8 +183,9 @@ func generateCanaryManifests(appCfg *kubeconfig.KubernetesApplicationSpec, manif
 
 	// Generate new workload manifests for CANARY variant.
 	replicasCalculator := func(cur *int32) int32 {
+		// spec.replicas defaults to 1.
 		if cur == nil {
-			return 1
+			return int32(opts.Replicas.Calculate(1, 1))
 		}
 		num := opts.Replicas.Calculate(int(*cur), 1)
 		return int32(num)
