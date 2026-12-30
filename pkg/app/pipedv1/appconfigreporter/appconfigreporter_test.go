@@ -15,13 +15,19 @@
 package appconfigreporter
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 
+	"github.com/pipe-cd/pipecd/pkg/app/server/service/pipedservice"
 	config "github.com/pipe-cd/pipecd/pkg/configv1"
+	"github.com/pipe-cd/pipecd/pkg/git"
 	"github.com/pipe-cd/pipecd/pkg/model"
 )
 
@@ -31,6 +37,80 @@ type fakeApplicationLister struct {
 
 func (f *fakeApplicationLister) List() []*model.Application {
 	return f.apps
+}
+
+type fakeAPIClient struct {
+	updated      []*model.ApplicationInfo
+	unregistered []*model.ApplicationInfo
+}
+
+func (f *fakeAPIClient) UpdateApplicationConfigurations(_ context.Context, in *pipedservice.UpdateApplicationConfigurationsRequest, _ ...grpc.CallOption) (*pipedservice.UpdateApplicationConfigurationsResponse, error) {
+	f.updated = in.Applications
+	return &pipedservice.UpdateApplicationConfigurationsResponse{}, nil
+}
+
+func (f *fakeAPIClient) ReportUnregisteredApplicationConfigurations(_ context.Context, in *pipedservice.ReportUnregisteredApplicationConfigurationsRequest, _ ...grpc.CallOption) (*pipedservice.ReportUnregisteredApplicationConfigurationsResponse, error) {
+	f.unregistered = in.Applications
+	return &pipedservice.ReportUnregisteredApplicationConfigurationsResponse{}, nil
+}
+
+type fakeRepo struct {
+	git.Repo
+	path    string
+	pullErr error
+}
+
+func (f *fakeRepo) GetPath() string                        { return f.path }
+func (f *fakeRepo) GetClonedBranch() string                { return "main" }
+func (f *fakeRepo) Pull(_ context.Context, _ string) error { return f.pullErr }
+func (f *fakeRepo) GetLatestCommit(_ context.Context) (git.Commit, error) {
+	return git.Commit{Hash: "head-of-" + f.path}, nil
+}
+
+// A repository that can't be pulled must not stop the others.
+func TestReporter_scanAppConfigs_PullFails(t *testing.T) {
+	t.Parallel()
+
+	appConfig := func(name string) *fstest.MapFile {
+		return &fstest.MapFile{Data: []byte("apiVersion: pipecd.dev/v1beta1\nkind: Application\nspec:\n  name: " + name + "\n")}
+	}
+	api := &fakeAPIClient{}
+	r := &Reporter{
+		apiClient: api,
+		config:    &config.PipedSpec{PipedID: "piped-1"},
+		applicationLister: &fakeApplicationLister{apps: []*model.Application{{
+			Id:   "id-1",
+			Name: "old-name",
+			GitPath: &model.ApplicationGitPath{
+				Repo:           &model.ApplicationGitRepository{Id: "reachable"},
+				Path:           "app-1",
+				ConfigFilename: "app.pipecd.yaml",
+			},
+		}}},
+		gitRepos: map[string]git.Repo{
+			"reachable":   &fakeRepo{path: "reachable"},
+			"unreachable": &fakeRepo{path: "unreachable", pullErr: errors.New("authentication failed")},
+		},
+		lastScannedCommits: make(map[string]string),
+		fileSystem: fstest.MapFS{
+			"reachable/app-1/app.pipecd.yaml":   appConfig("new-name"),
+			"reachable/app-2/app.pipecd.yaml":   appConfig("app-2"),
+			"unreachable/app-3/app.pipecd.yaml": appConfig("app-3"),
+		},
+		logger: zap.NewNop(),
+	}
+	require.NoError(t, r.scanAppConfigs(t.Context()))
+
+	names := func(apps []*model.ApplicationInfo) []string {
+		out := make([]string, 0, len(apps))
+		for _, app := range apps {
+			out = append(out, app.Name)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"new-name"}, names(api.updated))
+	assert.ElementsMatch(t, []string{"app-2", "app-3"}, names(api.unregistered))
+	assert.Equal(t, map[string]string{"id-1": "head-of-reachable"}, r.lastScannedCommits)
 }
 
 func TestReporter_findRegisteredApps(t *testing.T) {
