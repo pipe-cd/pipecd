@@ -80,15 +80,7 @@ func (r *Renderer) Render(ns Nodes) string {
 
 		parts := strings.Split(nodeString, "\n")
 		for i, p := range parts {
-			if lastStep.Type != SliceIndexPathStep {
-				if nl {
-					fmt.Fprintf(&b, "%s%*s%s\n", mark, depth*2+1, "", p)
-				} else {
-					fmt.Fprintf(&b, "%s\n", p)
-				}
-				continue
-			}
-			if i == 0 {
+			if i == 0 && !nl {
 				fmt.Fprintf(&b, "%s\n", p)
 				continue
 			}
@@ -162,6 +154,8 @@ func renderNodeValue(v reflect.Value, prefix string) (string, bool) {
 			sub := v.MapIndex(k)
 			subString, nl := renderNodeValue(sub, prefix+"  ")
 			if !nl {
+				// Indent the other lines of a multi-line string.
+				subString = strings.ReplaceAll(subString, "\n", "\n"+prefix+"  ")
 				out = append(out, fmt.Sprintf("%s%s: %s", prefix, k.String(), subString))
 				continue
 			}

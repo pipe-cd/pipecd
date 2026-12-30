@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestRenderNodeValue(t *testing.T) {
@@ -229,6 +230,101 @@ func TestRenderPrimitiveValue(t *testing.T) {
 			v := reflect.ValueOf(tc.value)
 			got := RenderPrimitiveValue(v)
 			assert.Equal(t, tc.expected, got)
+		})
+	}
+}
+
+func TestRenderer_Render_MultiLineString(t *testing.T) {
+	t.Parallel()
+
+	rule := func(expr string) map[string]any {
+		return map[string]any{
+			"alert": "HighErrorRate",
+			"expr":  expr,
+		}
+	}
+	spec := func(rules ...any) unstructured.Unstructured {
+		return unstructured.Unstructured{
+			Object: map[string]any{
+				"spec": map[string]any{"rules": rules},
+			},
+		}
+	}
+
+	testcases := []struct {
+		name     string
+		x, y     unstructured.Unstructured
+		opts     []Option
+		expected string
+	}{
+		{
+			name: "changed value",
+			x:    spec(rule("sum(errors)\n  /\nsum(requests) > 0.01")),
+			y:    spec(rule("sum(errors)\n  /\nsum(requests) > 0.05")),
+			expected: `spec:
+  rules:
+    -
+      #spec.rules.0.expr
+-     expr: sum(errors)
+-         /
+-       sum(requests) > 0.01
++     expr: sum(errors)
++         /
++       sum(requests) > 0.05
+
+`,
+		},
+		{
+			name: "from one line to more lines",
+			x:    spec(rule("up == 0")),
+			y:    spec(rule("up == 0\n  or\nabsent(up)")),
+			expected: `spec:
+  rules:
+    -
+      #spec.rules.0.expr
+-     expr: up == 0
++     expr: up == 0
++         or
++       absent(up)
+
+`,
+		},
+		{
+			name: "value inside an added element",
+			x:    spec(rule("up == 0")),
+			y:    spec(rule("up == 0"), rule("sum(errors)\n  /\nsum(requests) > 0.05")),
+			opts: []Option{WithEquateEmpty()},
+			expected: `spec:
+  rules:
+    #spec.rules.1
++   - alert: HighErrorRate
++     expr: sum(errors)
++         /
++       sum(requests) > 0.05
+
+`,
+		},
+		{
+			name: "element of a list",
+			x:    spec("echo one\necho two"),
+			y:    spec("echo one\necho three"),
+			expected: `spec:
+  rules:
+    #spec.rules.0
+-   - echo one
+-     echo two
++   - echo one
++     echo three
+
+`,
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			result, err := DiffUnstructureds(tc.x, tc.y, "test", tc.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, NewRenderer().Render(result.Nodes()))
 		})
 	}
 }
