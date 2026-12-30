@@ -820,7 +820,8 @@ func (p *piped) sendPipedMeta(ctx context.Context, client pipedservice.Client, c
 
 	retry := pipedservice.NewRetry(5)
 	_, err = retry.Do(ctx, func() (any, error) {
-		if res, err := client.ReportPipedMeta(ctx, req); err == nil {
+		res, err := client.ReportPipedMeta(ctx, req)
+		if err == nil {
 			cfg.Name = res.Name
 			if cfg.WebAddress == "" {
 				cfg.WebAddress = res.WebBaseUrl
