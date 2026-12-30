@@ -193,12 +193,12 @@ func (p *Plugin) primaryRollout(
 // splitIstioVirtualService separates the VirtualService used for traffic routing from the other manifests.
 // It picks the same one as the traffic routing stage.
 func splitIstioVirtualService(appCfg *kubeconfig.KubernetesApplicationSpec, manifests []provider.Manifest, target string, lp sdk.StageLogPersister) (others, virtualService []provider.Manifest, err error) {
-	vsRef := appCfg.Service
-	if istioCfg := appCfg.TrafficRouting.Istio; istioCfg != nil && istioCfg.VirtualService.Name != "" {
-		vsRef = istioCfg.VirtualService
+	istioCfg := appCfg.TrafficRouting.Istio
+	if istioCfg == nil {
+		istioCfg = &kubeconfig.IstioTrafficRouting{}
 	}
 
-	virtualServices, err := findIstioVirtualServiceManifests(manifests, vsRef)
+	virtualServices, err := findIstioVirtualServiceManifests(manifests, istioCfg.VirtualService)
 	if err != nil {
 		return nil, nil, err
 	}

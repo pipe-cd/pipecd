@@ -197,13 +197,7 @@ func (p *Plugin) executeK8sTrafficRoutingStageIstio(ctx context.Context, input *
 		istioCfg = &kubeconfig.IstioTrafficRouting{}
 	}
 
-	// Use VirtualService reference from Istio config if specified, otherwise use Service reference
-	vsRef := cfg.Spec.Service
-	if istioCfg.VirtualService.Name != "" {
-		vsRef = istioCfg.VirtualService
-	}
-
-	virtualServices, err := findIstioVirtualServiceManifests(manifests, vsRef)
+	virtualServices, err := findIstioVirtualServiceManifests(manifests, istioCfg.VirtualService)
 	if err != nil {
 		lp.Errorf("Failed while finding traffic routing manifest: (%v)", err)
 		return sdk.StageStatusFailure

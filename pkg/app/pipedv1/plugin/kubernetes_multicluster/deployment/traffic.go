@@ -324,13 +324,7 @@ func (p *Plugin) istioTrafficRouting(
 		istioCfg = &kubeconfig.IstioTrafficRouting{}
 	}
 
-	// Determine which VirtualService to use: from Istio config or fall back to service reference.
-	vsRef := appCfg.Service
-	if istioCfg.VirtualService.Name != "" {
-		vsRef = istioCfg.VirtualService
-	}
-
-	virtualServices, err := findIstioVirtualServiceManifests(manifests, vsRef)
+	virtualServices, err := findIstioVirtualServiceManifests(manifests, istioCfg.VirtualService)
 	if err != nil {
 		return fmt.Errorf("failed while finding VirtualService manifest: %w", err)
 	}
