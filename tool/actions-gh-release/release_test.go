@@ -17,6 +17,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -426,4 +430,64 @@ func TestRenderReleaseNote(t *testing.T) {
 			assert.Equal(t, string(expected), string(got))
 		})
 	}
+}
+
+func TestBuildReleaseProposal_LastReleaseOnReleaseBranch(t *testing.T) {
+	t.Parallel()
+
+	repoDir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repoDir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(message, file, content string) string {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(repoDir, file), []byte(content), 0600))
+		git("add", file)
+		git("commit", "--no-gpg-sign", "-m", message)
+		return git("rev-parse", "HEAD")
+	}
+
+	// v0.1.1 is released from a release branch with a fix that was picked from the main branch.
+	git("init", "-b", "main")
+	commit("Release v0.1.0", "RELEASE", "tag: v0.1.0")
+	git("tag", "--no-sign", "v0.1.0")
+	fix := commit("Fix the bug (#1)", "fix.txt", "fix")
+	git("checkout", "-b", "release-v0.1.x", "v0.1.0")
+	git("cherry-pick", "--no-gpg-sign", fix)
+	git("commit", "--amend", "--no-gpg-sign", "-m", "Fix the bug (#1) (#2)")
+	commit("Release v0.1.1", "RELEASE", "tag: v0.1.1")
+	git("tag", "--no-sign", "v0.1.1")
+
+	// v0.2.0 is released from the main branch.
+	git("checkout", "main")
+	base := commit("Update RELEASE to v0.1.1 (#3)", "RELEASE", "tag: v0.1.1")
+	commit("Add a feature (#4)", "feature.txt", "feature")
+	head := commit("Release v0.2.0 (#5)", "RELEASE", "tag: v0.2.0")
+
+	p, err := buildReleaseProposal(context.Background(), nil, "RELEASE", "git", repoDir, &githubEvent{
+		BaseCommit: base,
+		HeadCommit: head,
+	})
+	require.NoError(t, err)
+
+	subjects := make([]string, 0, len(p.Commits))
+	for _, c := range p.Commits {
+		subjects = append(subjects, c.Subject)
+	}
+	assert.Equal(t, "v0.1.1", p.PreTag)
+	assert.Equal(t, []string{
+		"Release v0.2.0 (#5)",
+		"Add a feature (#4)",
+		"Update RELEASE to v0.1.1 (#3)",
+		"Fix the bug (#1)",
+	}, subjects)
 }

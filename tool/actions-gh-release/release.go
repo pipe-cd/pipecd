@@ -169,7 +169,9 @@ func buildReleaseProposal(ctx context.Context, ghClient *githubClient, releaseFi
 	}
 
 	// List all commits from the last release until now.
-	revisions := fmt.Sprintf("%s...%s", baseCfg.Tag, event.HeadCommit)
+	// Use two dots, because three dots would also list the commits that only the last release has,
+	// such as the cherry-picks on its release branch.
+	revisions := fmt.Sprintf("%s..%s", baseCfg.Tag, event.HeadCommit)
 	commits, err := listCommits(ctx, gitExecPath, repoDir, revisions)
 	if err != nil {
 		return nil, err
