@@ -17,9 +17,13 @@ package git
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,6 +94,71 @@ func TestClone(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, len(commits12))
 	assert.Equal(t, "Added note.txt", commits12[0].Message)
+}
+
+func TestRepoWithPassword(t *testing.T) {
+	t.Parallel()
+
+	const username, password = "user", "token"
+
+	gitPath, err := exec.LookPath("git")
+	require.NoError(t, err)
+	execPath, err := exec.Command(gitPath, "--exec-path").Output()
+	require.NoError(t, err)
+	backend := filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git-http-backend is not installed")
+	}
+
+	// Prepare a remote that requires basic authentication.
+	faker, err := newFaker()
+	require.NoError(t, err)
+	defer faker.clean()
+	require.NoError(t, faker.makeRepo("org", "repo"))
+	bareDir := filepath.Join(t.TempDir(), "repo.git")
+	out, err := exec.Command(gitPath, "clone", "--bare", faker.repoDir("org", "repo"), bareDir).CombinedOutput()
+	require.NoError(t, err, string(out))
+	out, err = exec.Command(gitPath, "-C", bareDir, "config", "http.receivepack", "true").CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	handler := &cgi.Handler{
+		Path: backend,
+		Env:  []string{"GIT_PROJECT_ROOT=" + filepath.Dir(bareDir), "GIT_HTTP_EXPORT_ALL=1"},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if u, p, ok := req.BasicAuth(); !ok || u != username || p != password {
+			w.Header().Set("WWW-Authenticate", "Basic")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		handler.ServeHTTP(w, req)
+	}))
+	defer server.Close()
+
+	c, err := NewClient(
+		WithUserName(username),
+		WithPassword(password),
+		WithGitEnv("GIT_TERMINAL_PROMPT=0"),
+	)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, c.Clean()) }()
+
+	ctx := t.Context()
+	r, err := c.Clone(ctx, "repo", server.URL+"/repo.git", "master", "")
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, r.Clean()) }()
+	require.NoError(t, r.Pull(ctx, "master"))
+
+	// Change the repository in the same way as the event watcher does.
+	copied, err := r.CopyToModify(filepath.Join(t.TempDir(), "copied"))
+	require.NoError(t, err)
+	require.NoError(t, copied.CommitChanges(ctx, "master", "Update README.md", false, map[string][]byte{"README.md": []byte("updated")}, nil))
+	require.NoError(t, copied.Push(ctx, "master"))
+
+	require.NoError(t, r.Pull(ctx, "master"))
+	commit, err := r.GetLatestCommit(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "Update README.md", commit.Message)
 }
 
 type faker struct {
