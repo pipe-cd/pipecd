@@ -240,6 +240,14 @@ const ApplicationFormManualV1: FC<ApplicationFormProps> = ({
             label="Piped"
             value={isLoadingPiped ? "" : values.pipedId}
             onChange={(value) => {
+              if (detailApp) {
+                setValues({
+                  ...values,
+                  pipedId: value,
+                  deployTargets: [],
+                });
+                return;
+              }
               setValues({
                 ...emptyFormValues,
                 name: values.name,
