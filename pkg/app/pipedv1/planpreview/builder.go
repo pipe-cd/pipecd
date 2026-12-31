@@ -253,13 +253,6 @@ func (b *builder) buildApp(ctx context.Context, worker int, command string, app 
 		return
 	}
 
-	strategy, errMsg := b.determineStrategy(ctx, app, pluginTargetDS, targetAppCfg.Spec, plugins, repo, preCommit, targetDSP.Revision())
-	if errMsg != "" {
-		result.Error = errMsg
-		return
-	}
-	result.SyncStrategy = strategy
-
 	var pluginRunningDS *common.DeploymentSource
 
 	if preCommit != "" {
@@ -276,6 +269,13 @@ func (b *builder) buildApp(ctx context.Context, worker int, command string, app 
 		}
 		pluginRunningDS = runningDS.ToPluginDeploySource()
 	}
+
+	strategy, errMsg := b.determineStrategy(ctx, app, pluginTargetDS, pluginRunningDS, targetAppCfg.Spec, plugins, preCommit, targetDSP.Revision())
+	if errMsg != "" {
+		result.Error = errMsg
+		return
+	}
+	result.SyncStrategy = strategy
 
 	logger.Info("successfully decided sync strategy for the application", zap.String("strategy", result.SyncStrategy.String()))
 
@@ -371,38 +371,12 @@ func (b *builder) determineStrategy(
 	ctx context.Context,
 	app *model.Application,
 	pluginTargetDS *common.DeploymentSource,
+	pluginRunningDS *common.DeploymentSource,
 	targetAppSpec *config.GenericApplicationSpec,
 	plugins []pluginapi.PluginClient,
-	repo git.Repo,
 	preCommit string,
 	revision string,
 ) (strategy model.SyncStrategy, errorMessage string) {
-
-	var (
-		runningDS *deploysource.DeploySource
-		err       error
-	)
-
-	if preCommit != "" {
-		runningDSP := deploysource.NewProvider(
-			b.workingDir,
-			deploysource.NewLocalSourceCloner(repo, "running", preCommit),
-			app.GitPath,
-			b.secretDecrypter,
-		)
-		runningDS, err = runningDSP.Get(ctx, io.Discard)
-		if err != nil {
-			return model.SyncStrategy_PIPELINE, fmt.Sprintf("failed to get the running deploy source, %v", err)
-		}
-	}
-
-	// ensure pass nil as running deployment source in case of the first deployment
-	// because the running deployment source is not available at this time.
-	var pRds *common.DeploymentSource
-	if runningDS != nil {
-		pRds = runningDS.ToPluginDeploySource()
-	}
-
 	planPluginIn := &deployment.PlanPluginInput{
 		Deployment: &model.Deployment{
 			PipedId:         b.pipedCfg.PipedID,
@@ -410,7 +384,8 @@ func (b *builder) determineStrategy(
 			ApplicationName: app.Name,
 			// Add other fields when needed.
 		},
-		RunningDeploymentSource: pRds,
+		// It is nil on the first deployment, when there is no running deployment source.
+		RunningDeploymentSource: pluginRunningDS,
 		TargetDeploymentSource:  pluginTargetDS,
 	}
 	trigger := &model.DeploymentTrigger{
@@ -420,7 +395,7 @@ func (b *builder) determineStrategy(
 		},
 		Commander: "pipectl",
 	}
-	strategy, _, err = controller.DetermineStrategy(ctx, targetAppSpec, plugins, planPluginIn, trigger, preCommit, b.logger)
+	strategy, _, err := controller.DetermineStrategy(ctx, targetAppSpec, plugins, planPluginIn, trigger, preCommit, b.logger)
 	if err != nil {
 		return model.SyncStrategy_PIPELINE, fmt.Sprintf("failed while determining sync strategy, %v", err)
 	}
