@@ -300,6 +300,8 @@ func (s *store) ReportStageCommandsHandled(ctx context.Context, deploymentID, st
 	}
 
 	// Clear the commands from the map.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.stageCommands.clear(deploymentID, stageID)
 	return nil
 }
