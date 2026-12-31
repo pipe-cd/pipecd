@@ -6,16 +6,32 @@ import {
   TextField,
 } from "@mui/material";
 import Autocomplete from "@mui/material/Autocomplete";
-import { FC, memo, useCallback, useState, useEffect } from "react";
+import { FC, memo, useCallback, useEffect, useMemo, useState } from "react";
 import { FilterView } from "~/components/filter-view";
+import LabelAutoComplete from "~/components/label-auto-complete";
 import { EVENT_STATE_TEXT } from "~/constants/event-status-text";
 import { Event, EventStatus } from "pipecd/web/model/event_pb";
 import {
   EventFilterOptions,
   EventStatusKey,
 } from "~/queries/events/use-get-events-infinite";
+import { sortedSet } from "~/utils/sorted-set";
 
 const ALL_VALUE = "ALL";
+const EMPTY_LABELS: string[] = [];
+
+const collectEventLabels = (
+  events: Event.AsObject[],
+  existing: string[] = []
+): string[] => {
+  const labels = new Set<string>(existing);
+  events.forEach((event) => {
+    event.labelsMap.forEach(([key, val]) => {
+      labels.add(`${key}:${val}`);
+    });
+  });
+  return labels.size === existing.length ? existing : Array.from(labels).sort();
+};
 
 export interface EventFilterProps {
   events: Event.AsObject[];
@@ -37,52 +53,42 @@ export const EventFilter: FC<EventFilterProps> = memo(function EventFilter({
     [options, onChange]
   );
 
-  const [allNames, setAllNames] = useState(new Array<string>());
+  const [allNames, setAllNames] = useState<string[]>(() =>
+    sortedSet(events.map((event) => event.name))
+  );
+
+  const [allLabels, setAllLabels] = useState<string[]>(() =>
+    collectEventLabels(events)
+  );
 
   useEffect(() => {
-    const names = new Set<string>();
-    events.map((event) => {
-      names.add(event.name);
+    if (events.length === 0) return;
+
+    setAllNames((prev) => {
+      const next = sortedSet([...prev, ...events.map((event) => event.name)]);
+      return next.length === prev.length ? prev : next;
     });
-    setAllNames(Array.from(names));
+
+    setAllLabels((prev) => collectEventLabels(events, prev));
   }, [events]);
 
-  const [allLabels, setAllLabels] = useState(new Array<string>());
-  const [selectedLabels, setSelectedLabels] = useState(new Array<string>());
-
-  useEffect(() => {
-    const labels = new Set<string>();
-    events
-      .filter((app) => app.labelsMap.length > 0)
-      .forEach((app) => {
-        app.labelsMap.forEach((label) => {
-          labels.add(`${label[0]}:${label[1]}`);
-        });
-      });
-
-    setAllLabels(Array.from(labels));
-  }, [events]);
+  const selectedLabels = useMemo(() => options.labels ?? EMPTY_LABELS, [
+    options.labels,
+  ]);
 
   return (
-    <FilterView
-      onClear={() => {
-        onClear();
-      }}
-    >
+    <FilterView onClear={onClear}>
       <FormControl sx={{ width: "100%", mt: 4 }} variant="outlined">
         <Autocomplete
           autoHighlight
+          freeSolo
           id="filter-event-name"
           noOptionsText="No selectable name"
           options={allNames}
-          value={options.name ?? ""}
-          onInputChange={(_, value) => {
-            setAllNames([value]);
-          }}
+          value={options.name || null}
           onChange={(_, newValue) => {
-            setAllNames([]);
             handleUpdateFilterValue({
-              name: newValue !== null ? newValue : "",
+              name: newValue || undefined,
             });
           }}
           renderInput={(params) => (
@@ -128,37 +134,14 @@ export const EventFilter: FC<EventFilterProps> = memo(function EventFilter({
       </FormControl>
 
       <FormControl sx={{ width: "100%", mt: 4 }} variant="outlined">
-        <Autocomplete
-          multiple
-          autoHighlight
-          id="labels"
-          noOptionsText="No selectable labels"
+        <LabelAutoComplete
+          value={selectedLabels}
           options={allLabels}
-          value={options.labels ?? selectedLabels}
-          onInputChange={(_, value) => {
-            const label = value.split(":");
-            if (label.length !== 2) return;
-            if (label[0].length === 0) return;
-            if (label[1].length === 0) return;
-            setAllLabels([value]);
-          }}
-          onChange={(_, newValue) => {
-            setAllLabels([]);
-            setSelectedLabels(newValue);
+          onChange={(newLabels) => {
             handleUpdateFilterValue({
-              labels: newValue,
+              labels: newLabels.length > 0 ? newLabels : undefined,
             });
           }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              variant="outlined"
-              label="Labels"
-              margin="dense"
-              placeholder="key:value"
-              fullWidth
-            />
-          )}
         />
       </FormControl>
     </FilterView>
