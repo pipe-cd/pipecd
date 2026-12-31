@@ -16,13 +16,15 @@ package commandstore
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/pipe-cd/pipecd/pkg/app/server/service/pipedservice"
 	"github.com/pipe-cd/pipecd/pkg/model"
@@ -32,6 +34,8 @@ import (
 type mockAPIClient struct {
 	reportCommandHandledCalls []*pipedservice.ReportCommandHandledRequest
 	reportCommandHandledError error
+	// The number of calls that return the error. Zero means all of them.
+	reportCommandHandledErrorCount int
 }
 
 func (m *mockAPIClient) ListUnhandledCommands(ctx context.Context, in *pipedservice.ListUnhandledCommandsRequest, opts ...grpc.CallOption) (*pipedservice.ListUnhandledCommandsResponse, error) {
@@ -40,6 +44,9 @@ func (m *mockAPIClient) ListUnhandledCommands(ctx context.Context, in *pipedserv
 
 func (m *mockAPIClient) ReportCommandHandled(ctx context.Context, in *pipedservice.ReportCommandHandledRequest, opts ...grpc.CallOption) (*pipedservice.ReportCommandHandledResponse, error) {
 	m.reportCommandHandledCalls = append(m.reportCommandHandledCalls, in)
+	if m.reportCommandHandledErrorCount > 0 && len(m.reportCommandHandledCalls) > m.reportCommandHandledErrorCount {
+		return &pipedservice.ReportCommandHandledResponse{}, nil
+	}
 	return &pipedservice.ReportCommandHandledResponse{}, m.reportCommandHandledError
 }
 
@@ -245,7 +252,7 @@ func TestReportStageCommandsHandled(t *testing.T) {
 			expectedCalls: 0,
 		},
 		{
-			name:         "API client error",
+			name:         "API client error that can not be retried",
 			deploymentID: "deployment-1",
 			stageID:      "stage-1",
 			stageCommands: stageCommandsMap{
@@ -262,10 +269,33 @@ func TestReportStageCommandsHandled(t *testing.T) {
 			},
 			mockSetup: func(m *mockAPIClient) {
 				// Mock API error
-				m.setReportCommandHandledError(errors.New("API error"))
+				m.setReportCommandHandledError(status.Error(codes.PermissionDenied, "API error"))
 			},
 			expectedError: true,
 			expectedCalls: 1,
+		},
+		{
+			name:         "temporary API client error",
+			deploymentID: "deployment-1",
+			stageID:      "stage-1",
+			stageCommands: stageCommandsMap{
+				"deployment-1": {
+					"stage-1": []*model.Command{
+						{
+							Id:           "command-1",
+							DeploymentId: "deployment-1",
+							StageId:      "stage-1",
+							Type:         model.Command_APPROVE_STAGE,
+						},
+					},
+				},
+			},
+			mockSetup: func(m *mockAPIClient) {
+				m.setReportCommandHandledError(status.Error(codes.Unavailable, "control plane is restarting"))
+				m.reportCommandHandledErrorCount = 1
+			},
+			expectedError: false,
+			expectedCalls: 2,
 		},
 	}
 
@@ -315,4 +345,56 @@ func TestReportStageCommandsHandled(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fakeControlPlane keeps returning the commands as unhandled until it receives their reports.
+type fakeControlPlane struct {
+	commands    []*model.Command
+	handled     map[string]struct{}
+	failedCalls int
+}
+
+func (f *fakeControlPlane) ListUnhandledCommands(_ context.Context, _ *pipedservice.ListUnhandledCommandsRequest, _ ...grpc.CallOption) (*pipedservice.ListUnhandledCommandsResponse, error) {
+	resp := &pipedservice.ListUnhandledCommandsResponse{}
+	for _, cmd := range f.commands {
+		if _, ok := f.handled[cmd.Id]; !ok {
+			resp.Commands = append(resp.Commands, cmd)
+		}
+	}
+	return resp, nil
+}
+
+func (f *fakeControlPlane) ReportCommandHandled(_ context.Context, in *pipedservice.ReportCommandHandledRequest, _ ...grpc.CallOption) (*pipedservice.ReportCommandHandledResponse, error) {
+	if f.failedCalls > 0 {
+		f.failedCalls--
+		return nil, status.Error(codes.Unavailable, "control plane is restarting")
+	}
+	f.handled[in.CommandId] = struct{}{}
+	return &pipedservice.ReportCommandHandledResponse{}, nil
+}
+
+func TestHandledCommandIsNotReturnedAgain(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	controlPlane := &fakeControlPlane{
+		commands:    []*model.Command{{Id: "sync-1", Type: model.Command_SYNC_APPLICATION}},
+		handled:     make(map[string]struct{}),
+		failedCalls: 1,
+	}
+	store := NewStore(controlPlane, time.Minute, zap.NewNop()).(*store)
+
+	require.NoError(t, store.sync(ctx))
+	commands := store.ListApplicationCommands()
+	require.Len(t, commands, 1)
+
+	// The first call to the control plane fails.
+	err := commands[0].Report(ctx, model.CommandStatus_COMMAND_SUCCEEDED, nil, nil)
+	assert.NoError(t, err)
+	assert.Empty(t, store.ListApplicationCommands())
+
+	// Piped forgets the handled command some minutes later.
+	store.cleanHandledCommands(time.Now().Add(staleCommandPeriod + time.Minute))
+	require.NoError(t, store.sync(ctx))
+	assert.Empty(t, store.ListApplicationCommands(), "the sync command must not be handled a second time")
 }

@@ -260,12 +260,21 @@ func (s *store) reportCommandHandled(ctx context.Context, c *model.Command, stat
 	s.handledCommands[c.Id] = now
 	s.mu.Unlock()
 
-	_, err := s.apiClient.ReportCommandHandled(ctx, &pipedservice.ReportCommandHandledRequest{
+	req := &pipedservice.ReportCommandHandledRequest{
 		CommandId: c.Id,
 		Status:    status,
 		Metadata:  metadata,
 		HandledAt: now.Unix(),
 		Output:    output,
+	}
+
+	// The control plane returns the command as unhandled until it receives this report.
+	// Without a retry, the command would be handled again after its ID was cleaned from handledCommands.
+	_, err := pipedservice.NewRetry(10).Do(ctx, func() (any, error) {
+		if _, err := s.apiClient.ReportCommandHandled(ctx, req); err != nil {
+			return nil, pipedservice.NewRetriableErr(err)
+		}
+		return nil, nil
 	})
 	return err
 }

@@ -15,6 +15,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -35,12 +36,15 @@ func NewTerraformCommand(ctx context.Context, client *sdk.Client, ds sdk.Deploym
 		envs    = appSpec.CommandEnvs
 	)
 
-	var infoWriter io.Writer
+	var (
+		infoWriter io.Writer
+		output     bytes.Buffer
+	)
 	slp, err := client.StageLogPersister()
 	if err != nil {
 		// stage log persister is not available when this functions is called outside deployment.
-		// so we use io.Discard to avoid logging errors.
-		infoWriter = io.Discard
+		// so we keep the output to show why a command failed.
+		infoWriter = &output
 	} else {
 		infoWriter = slp
 	}
@@ -67,7 +71,7 @@ func NewTerraformCommand(ctx context.Context, client *sdk.Client, ds sdk.Deploym
 	}
 
 	if err := cmd.init(ctx, infoWriter); err != nil {
-		return nil, fmt.Errorf("failed to execute 'terraform init' (%v)", err)
+		return nil, NewCommandError("init", err, output.String())
 	}
 
 	if err := selectWorkspace(ctx, cmd, appSpec.Workspace, infoWriter); err != nil {

@@ -1,0 +1,27 @@
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: wait-approval
+  labels:
+    env: example
+    team: infra
+  pipeline:
+    stages:
+      # Run terraform plan and show the planned changes in the stage log.
+      - name: TERRAFORM_PLAN
+      # Pause the pipeline until a listed approver approves it on the web console.
+      - name: WAIT_APPROVAL
+        with:
+          minApproverNum: 1
+          # Replace with real usernames.
+          approvers:
+            - example-user
+      # Run terraform apply.
+      - name: TERRAFORM_APPLY
+  plugins:
+    terraform:
+      terraformVersion: "1.5.7"
+  description: |
+    This app demonstrates a Terraform pipeline that runs terraform plan, waits for a manual approval on the web console, and then runs terraform apply.
+    This example is cloud-free (writes a local file) so it runs without provider credentials. It needs the terraform plugin (with a deploy target) and the waitapproval plugin defined in the piped config.
+    References: [Terraform plugin](https://pipecd.dev/docs-v1.0.x/plugins/official/terraform/), [wait approval plugin](https://pipecd.dev/docs-v1.0.x/plugins/official/wait-approval/), [app configuration](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/configuration-reference/)

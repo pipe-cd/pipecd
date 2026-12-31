@@ -38,8 +38,27 @@ func TestIsPipeCDManagedTaskSet(t *testing.T) {
 			expected: true,
 		},
 		{
+			name:     "nil task set",
+			ts:       nil,
+			expected: false,
+		},
+		{
 			name:     "nil tags",
 			ts:       &types.TaskSet{},
+			expected: false,
+		},
+		{
+			name: "nil tag key",
+			ts: &types.TaskSet{Tags: []types.Tag{
+				{Key: nil, Value: aws.String(ManagedByECSPlugin)},
+			}},
+			expected: false,
+		},
+		{
+			name: "nil tag value",
+			ts: &types.TaskSet{Tags: []types.Tag{
+				{Key: aws.String(LabelManagedBy), Value: nil},
+			}},
 			expected: false,
 		},
 		{

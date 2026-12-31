@@ -189,6 +189,7 @@ func (r *reporter) flush(ctx context.Context, app *model.Application, repo git.R
 		r.logger.Error("failed to create temporary directory", zap.Error(err))
 		return err
 	}
+	defer os.RemoveAll(dir)
 
 	headCommit, err := repo.GetLatestCommit(ctx)
 	if err != nil {
@@ -281,6 +282,5 @@ func (r *reporter) flush(ctx context.Context, app *model.Application, repo git.R
 
 	r.logger.Info(fmt.Sprintf("successfully reported application live state for application: %s", app.Id))
 
-	os.RemoveAll(dir)
 	return nil
 }

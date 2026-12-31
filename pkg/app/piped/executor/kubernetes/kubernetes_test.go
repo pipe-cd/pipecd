@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1135,4 +1136,62 @@ func TestPatchManifests(t *testing.T) {
 			assert.Equal(t, tc.expected, got)
 		})
 	}
+}
+
+type recordingLogPersister struct {
+	fakeLogPersister
+	lines []string
+}
+
+func (l *recordingLogPersister) Infof(format string, a ...any) {
+	l.lines = append(l.lines, fmt.Sprintf(format, a...))
+}
+
+func (l *recordingLogPersister) Errorf(format string, a ...any) {
+	l.lines = append(l.lines, fmt.Sprintf(format, a...))
+}
+
+type fakeApplierGetter struct {
+	applier provider.Applier
+}
+
+func (g *fakeApplierGetter) Get(provider.ResourceKey) (provider.Applier, error) {
+	return g.applier, nil
+}
+
+func TestApplyManifestsLogsTheErrorText(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	manifests, err := provider.ParseManifests(`
+apiVersion: v1
+kind: Service
+metadata:
+  name: foo
+  namespace: default
+  annotations:
+    pipecd.dev/sync-by-replace: enabled
+spec:
+  ports:
+  - port: 80
+`)
+	require.NoError(t, err)
+	require.Len(t, manifests, 1)
+
+	applier := kubernetestest.NewMockApplier(ctrl)
+	applier.EXPECT().ReplaceManifest(gomock.Any(), gomock.Any()).Return(provider.ErrNotFound)
+	applier.EXPECT().CreateManifest(gomock.Any(), gomock.Any()).Return(nil)
+
+	lp := &recordingLogPersister{}
+	require.NoError(t, applyManifests(t.Context(), &fakeApplierGetter{applier: applier}, manifests, "default", lp))
+
+	var logged string
+	for _, line := range lp.lines {
+		if strings.Contains(line, "Specified resource does not exist") {
+			logged = line
+		}
+	}
+	require.NotEmpty(t, logged)
+	assert.NotContains(t, logged, "%!w")
+	assert.Contains(t, logged, "(not found)")
 }

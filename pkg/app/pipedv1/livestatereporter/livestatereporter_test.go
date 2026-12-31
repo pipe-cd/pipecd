@@ -18,7 +18,9 @@ package livestatereporter
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -324,6 +326,151 @@ func Test_reporter_flush(t *testing.T) {
 
 	err = pr.flush(context.Background(), app, repo)
 	assert.NoError(t, err)
+	matches, err := filepath.Glob(filepath.Join(workingDir, "app-*"))
+	require.NoError(t, err)
+	assert.Empty(t, matches)
+}
+
+type failingLivestatePlugin struct {
+	fakePlugin
+	err error
+}
+
+func (p *failingLivestatePlugin) GetLivestate(ctx context.Context, in *livestate.GetLivestateRequest, opts ...grpc.CallOption) (*livestate.GetLivestateResponse, error) {
+	return nil, p.err
+}
+
+type failingAPIClient struct {
+	fakeAPIClient
+	reportLiveStateErr error
+	reportSyncStateErr error
+}
+
+func (f *failingAPIClient) ReportApplicationLiveState(ctx context.Context, req *pipedservice.ReportApplicationLiveStateRequest, opts ...grpc.CallOption) (*pipedservice.ReportApplicationLiveStateResponse, error) {
+	if f.reportLiveStateErr != nil {
+		return nil, f.reportLiveStateErr
+	}
+	return &pipedservice.ReportApplicationLiveStateResponse{}, nil
+}
+
+func (f *failingAPIClient) ReportApplicationSyncState(ctx context.Context, req *pipedservice.ReportApplicationSyncStateRequest, opts ...grpc.CallOption) (*pipedservice.ReportApplicationSyncStateResponse, error) {
+	if f.reportSyncStateErr != nil {
+		return nil, f.reportSyncStateErr
+	}
+	return &pipedservice.ReportApplicationSyncStateResponse{}, nil
+}
+
+func Test_reporter_flush_RemovesTempDirOnError(t *testing.T) {
+	const (
+		repoID     = "repo-id"
+		appPath    = "examples/v1/kubernetes/canary"
+		configFile = "app.pipecd.yaml"
+	)
+
+	remote := repoRoot(t)
+	gitClient, err := git.NewClient()
+	require.NoError(t, err)
+
+	repo, err := gitClient.Clone(context.Background(), repoID, remote, "", filepath.Join(t.TempDir(), repoID))
+	require.NoError(t, err)
+
+	newRegistry := func(t *testing.T, k8sCli pluginapi.PluginClient) plugin.PluginRegistry {
+		t.Helper()
+		r, err := plugin.NewPluginRegistry(
+			context.Background(),
+			[]plugin.Plugin{
+				{Name: "k8s", Cli: k8sCli},
+				{
+					Name: "wait",
+					Cli: &fakePlugin{
+						pipelineStages: []*model.PipelineStage{{Name: "WAIT"}},
+					},
+				},
+			},
+		)
+		require.NoError(t, err)
+		return r
+	}
+
+	k8sStages := []*model.PipelineStage{
+		{Name: "K8S_CANARY_ROLLOUT"},
+		{Name: "K8S_CANARY_CLEAN"},
+		{Name: "K8S_PRIMARY_ROLLOUT"},
+	}
+	boom := errors.New("boom")
+
+	tests := []struct {
+		name      string
+		appPath   string
+		apiClient apiClient
+		k8sCli    pluginapi.PluginClient
+		wantErr   error
+	}{
+		{
+			name:      "deploy source error",
+			appPath:   "does/not/exist",
+			apiClient: &fakeAPIClient{},
+			k8sCli:    &fakePlugin{pipelineStages: k8sStages},
+			wantErr:   os.ErrNotExist,
+		},
+		{
+			name:      "plugin get livestate error",
+			appPath:   appPath,
+			apiClient: &fakeAPIClient{},
+			k8sCli: &failingLivestatePlugin{
+				fakePlugin: fakePlugin{pipelineStages: k8sStages},
+				err:        boom,
+			},
+			wantErr: boom,
+		},
+		{
+			name:      "report live state error",
+			appPath:   appPath,
+			apiClient: &failingAPIClient{reportLiveStateErr: boom},
+			k8sCli:    &fakePlugin{pipelineStages: k8sStages},
+			wantErr:   boom,
+		},
+		{
+			name:      "report sync state error",
+			appPath:   appPath,
+			apiClient: &failingAPIClient{reportSyncStateErr: boom},
+			k8sCli:    &fakePlugin{pipelineStages: k8sStages},
+			wantErr:   boom,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			workingDir := t.TempDir()
+			pr := &reporter{
+				snapshotFlushInterval: 1 * time.Minute,
+				apiClient:             tc.apiClient,
+				pluginRegistry:        newRegistry(t, tc.k8sCli),
+				gitClient:             gitClient,
+				pipedConfig: &config.PipedSpec{
+					Repositories: []config.PipedRepository{{RepoID: repoID, Remote: remote}},
+				},
+				workingDir: workingDir,
+				logger:     zaptest.NewLogger(t),
+			}
+			app := &model.Application{
+				Id:   "app-id",
+				Name: "app-name",
+				GitPath: &model.ApplicationGitPath{
+					Repo:           &model.ApplicationGitRepository{Id: repoID, Remote: remote},
+					Path:           tc.appPath,
+					ConfigFilename: configFile,
+				},
+			}
+
+			err := pr.flush(context.Background(), app, repo)
+			require.ErrorIs(t, err, tc.wantErr)
+
+			entries, err := os.ReadDir(workingDir)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
 }
 
 func Benchmark_reporter_flushSnapshots(b *testing.B) {

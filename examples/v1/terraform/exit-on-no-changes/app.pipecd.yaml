@@ -1,0 +1,28 @@
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: exit-on-no-changes
+  labels:
+    env: example
+    team: infra
+  pipeline:
+    stages:
+      # Run terraform plan. When the plan has no changes, the deployment ends here
+      # with a success status, and the remaining stages do not run.
+      - name: TERRAFORM_PLAN
+        with:
+          exitOnNoChanges: true
+      # Reached only when the plan has changes.
+      - name: WAIT_APPROVAL
+        with:
+          # Replace with real usernames.
+          approvers:
+            - example-user
+      - name: TERRAFORM_APPLY
+  plugins:
+    terraform:
+      terraformVersion: "1.5.7"
+  description: |
+    This app demonstrates how to end a deployment early when terraform plan finds no changes, so nobody is asked to approve an empty plan.
+    This example is cloud-free (writes a local file) so it runs without provider credentials. It needs the terraform plugin (with a deploy target) and the waitapproval plugin defined in the piped config.
+    References: [Terraform plugin](https://pipecd.dev/docs-v1.0.x/plugins/official/terraform/), [app configuration](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/configuration-reference/)

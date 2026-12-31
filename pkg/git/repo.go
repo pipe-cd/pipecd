@@ -313,29 +313,23 @@ func (r *repo) CheckoutPullRequest(ctx context.Context, number int, branch strin
 	return r.Checkout(ctx, branch)
 }
 
-// Pull fetches from and integrate with a local branch.
+// Pull updates the local branch to exactly replicate the given branch of the remote.
+// This also works when the history of the remote branch was rewritten,
+// such as by amending or removing its last commit.
 func (r *repo) Pull(ctx context.Context, branch string) error {
-	out, err := r.runGitCommand(ctx, "pull", "--ff-only", r.remote, branch)
-
-	if err == nil {
-		return nil
+	// need to use --force to move the remote-ref to the new commit
+	// when the update is a non-fast-forward one like divergent branches
+	out, err := r.runGitCommand(ctx, "fetch", r.remote, branch, "--force")
+	if err != nil {
+		return formatCommandError(err, out)
 	}
-	// Handle "divergent branches" error, caused by amending the remote
-	if strings.Contains(string(out), "Not possible to fast-forward") {
-		// need to use --force to move the remote-ref to the new commit
-		// when the update is a non-fast-forward one like divergent branches
-		out, err := r.runGitCommand(ctx, "fetch", r.remote, branch, "--force")
-		if err != nil {
-			return formatCommandError(err, out)
-		}
-		// because we want our local to exactly replicate the remote
-		out, err = r.runGitCommand(ctx, "reset", "--hard", "FETCH_HEAD")
-		if err != nil {
-			return formatCommandError(err, out)
-		}
-		return nil
+	// "git pull" can't be used here because it does nothing when the remote branch is behind the local one,
+	// so a commit that was removed from the remote branch would stay the latest commit.
+	out, err = r.runGitCommand(ctx, "reset", "--hard", "FETCH_HEAD")
+	if err != nil {
+		return formatCommandError(err, out)
 	}
-	return formatCommandError(err, out)
+	return nil
 }
 
 // MergeRemoteBranch merges all commits until the given one

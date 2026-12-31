@@ -68,6 +68,9 @@ func pushTestFiles(t *testing.T, workDir, ociURL string) map[Platform]string {
 }
 
 func TestPushFilesToRegistry(t *testing.T) {
+	if dockerSkipReason != "" {
+		t.Skip(dockerSkipReason)
+	}
 	t.Parallel()
 
 	// OCI_REGISTRY_HOST is set by TestMain in main_test.go

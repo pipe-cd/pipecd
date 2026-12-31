@@ -217,7 +217,7 @@ func (e *rollbackExecutor) ensureScriptRunRollback(ctx context.Context) model.St
 	ci := scriptrun.NewContextInfo(e.Deployment, true)
 	ciEnv, err := ci.BuildEnv()
 	if err != nil {
-		e.LogPersister.Errorf("failed to build script run context info: %w", err)
+		e.LogPersister.Errorf("failed to build script run context info: %v", err)
 		return model.StageStatus_STAGE_FAILURE
 	}
 
