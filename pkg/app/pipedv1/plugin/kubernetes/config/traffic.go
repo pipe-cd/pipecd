@@ -15,6 +15,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/pipe-cd/piped-plugin-sdk-go/unit"
@@ -71,6 +72,26 @@ type K8sTrafficRoutingStageOptions struct {
 	Canary unit.Percentage `json:"canary"`
 	// The percentage of traffic should be routed to BASELINE variant.
 	Baseline unit.Percentage `json:"baseline"`
+
+	// primarySet records whether "primary" was given, so that an explicit 0
+	// can be told apart from an omitted primary.
+	primarySet bool
+}
+
+// UnmarshalJSON decodes the options and records whether "primary" was given.
+func (opts *K8sTrafficRoutingStageOptions) UnmarshalJSON(data []byte) error {
+	type plain K8sTrafficRoutingStageOptions
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	_, decoded.primarySet = fields["primary"]
+	*opts = K8sTrafficRoutingStageOptions(decoded)
+	return nil
 }
 
 // Percentages returns the primary, canary, and baseline percentages from the K8sTrafficRoutingStageOptions.
@@ -89,7 +110,7 @@ func (opts K8sTrafficRoutingStageOptions) Percentages() (primary, canary, baseli
 // Validate checks that "all", when set, names a known variant, and otherwise
 // that every percentage is between 0 and 100 and canary plus baseline is at
 // most 100. Primary receives the rest when it is omitted, so a primary that is
-// given must make the three add up to exactly 100.
+// given, including an explicit 0, must make the three add up to exactly 100.
 func (opts K8sTrafficRoutingStageOptions) Validate() error {
 	switch opts.All {
 	case "primary", "canary", "baseline":
@@ -110,7 +131,7 @@ func (opts K8sTrafficRoutingStageOptions) Validate() error {
 	if canary+baseline > 100 {
 		return fmt.Errorf("invalid traffic routing percentages: canary=%d and baseline=%d add up to more than 100", canary, baseline)
 	}
-	if primary != 0 && primary+canary+baseline != 100 {
+	if (opts.primarySet || primary != 0) && primary+canary+baseline != 100 {
 		return fmt.Errorf("invalid traffic routing percentages: primary=%d, canary=%d, baseline=%d add up to %d, want 100", primary, canary, baseline, primary+canary+baseline)
 	}
 	return nil

@@ -15,6 +15,7 @@
 package config
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -272,6 +273,39 @@ func TestK8sTrafficRoutingStageOptions_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			err := tt.opts.Validate()
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestK8sTrafficRoutingStageOptions_ValidateDecoded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		config  string
+		wantErr bool
+	}{
+		{name: "primary omitted", config: `{"canary": "30%"}`},
+		{name: "explicit primary 0 as number", config: `{"primary": 0, "canary": 30}`, wantErr: true},
+		{name: "explicit primary 0 as percentage", config: `{"primary": "0%", "canary": "30%"}`, wantErr: true},
+		{name: "explicit primary 0 with canary 100", config: `{"primary": "0%", "canary": "100%"}`},
+		{name: "primary and canary sum to 100", config: `{"primary": "70%", "canary": "30%"}`},
+		{name: "all primary", config: `{"all": "primary"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var opts K8sTrafficRoutingStageOptions
+			if err := json.Unmarshal([]byte(tt.config), &opts); err != nil {
+				t.Fatal(err)
+			}
+			err := opts.Validate()
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {
