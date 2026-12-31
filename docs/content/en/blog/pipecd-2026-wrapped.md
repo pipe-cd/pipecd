@@ -1,5 +1,5 @@
 ---
-date: 2026-12-22
+date: 2026-12-31
 title: "PipeCD 2026 Wrapped: The Year in Numbers"
 linkTitle: "PipeCD 2026 Wrapped"
 weight: 964
