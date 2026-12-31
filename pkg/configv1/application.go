@@ -164,7 +164,7 @@ func (s GenericApplicationSpec) GetStage(index int32) (PipelineStage, bool) {
 	if s.Pipeline == nil {
 		return PipelineStage{}, false
 	}
-	if int(index) >= len(s.Pipeline.Stages) {
+	if index < 0 || int(index) >= len(s.Pipeline.Stages) {
 		return PipelineStage{}, false
 	}
 	return s.Pipeline.Stages[index], true
