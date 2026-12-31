@@ -719,7 +719,7 @@ func TestKubernetesDriftDetectionValidateIgnoreFields(t *testing.T) {
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
-			d := KubernetesDriftDetection{Enabled: true, IgnoreFields: []string{tc.field}}
+			d := DriftDetection{Enabled: true, IgnoreFields: []string{tc.field}}
 			err := d.Validate()
 			if tc.wantErr {
 				assert.Error(t, err)
