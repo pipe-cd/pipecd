@@ -95,16 +95,13 @@ export const useGetEventsInfinite = (
 
   const fetchMoreEvents = useCallback(() => {
     const lastPage = data?.pages[data.pages.length - 1];
-    const isFirstPage = data?.pages.length === 0;
-    const PAGE_SIZE = isFirstPage ? FIRST_PAGE_SIZE : FETCH_MORE_PAGE_SIZE;
 
     if (!lastPage) {
       fetchNextPage();
       return;
     }
 
-    const isHasMore = lastPage.eventsList.length >= PAGE_SIZE;
-    if (isHasMore) {
+    if (lastPage.hasMore) {
       fetchNextPage({
         pageParam: {
           cursor: lastPage.cursor,
