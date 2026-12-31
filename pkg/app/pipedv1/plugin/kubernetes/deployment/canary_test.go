@@ -1157,6 +1157,15 @@ spec:
 			replicas: unit.Replicas{Number: 50, IsPercentage: true},
 			want:     1,
 		},
+		{
+			name:         "unset",
+			specReplicas: "replicas: 4",
+			want:         1,
+		},
+		{
+			name: "unset without spec.replicas",
+			want: 1,
+		},
 	}
 
 	for _, tc := range testcases {
