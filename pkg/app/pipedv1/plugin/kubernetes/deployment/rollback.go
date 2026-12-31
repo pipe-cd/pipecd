@@ -19,6 +19,7 @@ import (
 	"context"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+	"k8s.io/client-go/tools/clientcmd"
 
 	kubeconfig "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/config"
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/provider"
@@ -108,10 +109,6 @@ func (p *Plugin) executeK8sRollbackStage(ctx context.Context, input *sdk.Execute
 
 	var failed bool
 
-	// TODO: prune resources which doesn't exist in the running manifests but exists in the target manifests.
-	// This occurs when the user adds a new resource and failed the deployment pipeline.
-	// This feature is not implemented in pipedv0, but it's nice to have it in this plugin.
-
 	lp.Info("Start removing CANARY variant resources if exists")
 	if err := deleteVariantResources(ctx, lp, kubectl, deployTargetConfig.KubeConfigPath, applier, input.Request.Deployment.ApplicationID, variantLabel, canaryVariant); err != nil {
 		lp.Errorf("Failed while deleting variant resources (%v)", err)
@@ -124,9 +121,83 @@ func (p *Plugin) executeK8sRollbackStage(ctx context.Context, input *sdk.Execute
 		failed = true
 	}
 
+	if !p.pruneRollbackResources(ctx, input, deployTargetConfig, kubectl, applier, manifests, lp) {
+		failed = true
+	}
+
 	if failed {
 		return sdk.StageStatusFailure
 	}
 
 	return sdk.StageStatusSuccess
+}
+
+func (p *Plugin) pruneRollbackResources(
+	ctx context.Context,
+	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
+	deployTargetConfig kubeconfig.KubernetesDeployTargetConfig,
+	kubectl *provider.Kubectl,
+	applier *provider.Applier,
+	runningManifests []provider.Manifest,
+	lp sdk.StageLogPersister,
+) bool {
+	lp.Info("Start finding and pruning resources introduced by the failed deployment")
+
+	targetSource := input.Request.TargetDeploymentSource
+	if targetSource.CommitHash == "" {
+		lp.Info("There is no target deployment source to determine resources to prune")
+		return true
+	}
+
+	targetCfg, err := targetSource.AppConfig()
+	if err != nil {
+		lp.Errorf("Failed while loading target application config (%v); skipping rollback pruning", err)
+		return true
+	}
+
+	toolRegistry := toolregistry.NewRegistry(input.Client.ToolRegistry())
+	targetManifests, err := p.loadManifests(ctx, &input.Request.Deployment, targetCfg.Spec, &targetSource, provider.NewLoader(toolRegistry), input.Logger)
+	if err != nil {
+		lp.Errorf("Failed while loading target manifests (%v); skipping rollback pruning", err)
+		return true
+	}
+
+	defaultNamespace, err := resolveKubeConfigNamespace(deployTargetConfig.KubeConfigPath)
+	if err != nil {
+		lp.Errorf("Failed while resolving kubeconfig namespace (%v)", err)
+		return false
+	}
+
+	namespacedLiveResources, clusterScopedLiveResources, err := provider.GetLiveResources(ctx, kubectl, deployTargetConfig.KubeConfigPath, input.Request.Deployment.ApplicationID)
+	if err != nil {
+		lp.Errorf("Failed while getting live resources (%v)", err)
+		return false
+	}
+
+	if len(namespacedLiveResources)+len(clusterScopedLiveResources) == 0 {
+		lp.Info("There are no live resources to prune")
+		return true
+	}
+
+	removeKeys := provider.FindRollbackRemoveResources(runningManifests, targetManifests, namespacedLiveResources, clusterScopedLiveResources, defaultNamespace)
+	if len(removeKeys) == 0 {
+		lp.Info("There are no live resources to prune")
+		return true
+	}
+
+	lp.Infof("Start pruning %d resources", len(removeKeys))
+	deletedCount := deleteResources(ctx, lp, applier, removeKeys)
+	lp.Successf("Successfully deleted %d resources", deletedCount)
+	return true
+}
+
+func resolveKubeConfigNamespace(kubeConfigPath string) (string, error) {
+	loadingRules := clientcmd.NewDefaultClientConfigLoadingRules()
+	loadingRules.ExplicitPath = kubeConfigPath
+	clientConfig := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, &clientcmd.ConfigOverrides{})
+	ns, _, err := clientConfig.Namespace()
+	if err != nil {
+		return "", err
+	}
+	return ns, nil
 }

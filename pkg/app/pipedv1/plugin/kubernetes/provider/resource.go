@@ -142,3 +142,68 @@ func FindRemoveResources(manifests, namespacedLiveResources, clusterScopedLiveRe
 
 	return removeKeys
 }
+
+func normalizeKeyWithDefaultNamespace(k ResourceKey, defaultNamespace string) ResourceKey {
+	if k.namespace == "" && defaultNamespace != "" {
+		k.namespace = defaultNamespace
+	}
+	return k.normalize()
+}
+
+// FindRollbackRemoveResources identifies live Piped-managed resources that
+// exist in targetManifests but not in runningManifests.
+// When a namespaced manifest omits metadata.namespace, defaultNamespace is used
+// before matching (for example, the kubeconfig current-context namespace).
+func FindRollbackRemoveResources(runningManifests, targetManifests, namespacedLiveResources, clusterScopedLiveResources []Manifest, defaultNamespace string) []ResourceKey {
+	removeKeys := make([]ResourceKey, 0, len(namespacedLiveResources)+len(clusterScopedLiveResources))
+
+	{
+		runningKeys := make(map[ResourceKey]struct{}, len(runningManifests))
+		for _, m := range runningManifests {
+			runningKeys[normalizeKeyWithDefaultNamespace(m.Key(), defaultNamespace)] = struct{}{}
+		}
+		targetKeys := make(map[ResourceKey]struct{}, len(targetManifests))
+		for _, m := range targetManifests {
+			targetKeys[normalizeKeyWithDefaultNamespace(m.Key(), defaultNamespace)] = struct{}{}
+		}
+
+		for _, r := range namespacedLiveResources {
+			if !r.IsManagedByPiped() {
+				continue
+			}
+			key := r.Key().normalize()
+			if _, inRunning := runningKeys[key]; inRunning {
+				continue
+			}
+			if _, inTarget := targetKeys[key]; inTarget {
+				removeKeys = append(removeKeys, r.Key())
+			}
+		}
+	}
+
+	{
+		runningKeys := make(map[ResourceKey]struct{}, len(runningManifests))
+		for _, m := range runningManifests {
+			runningKeys[m.Key().normalize().withoutNamespace()] = struct{}{}
+		}
+		targetKeys := make(map[ResourceKey]struct{}, len(targetManifests))
+		for _, m := range targetManifests {
+			targetKeys[m.Key().normalize().withoutNamespace()] = struct{}{}
+		}
+
+		for _, r := range clusterScopedLiveResources {
+			if !r.IsManagedByPiped() {
+				continue
+			}
+			key := r.Key().normalize().withoutNamespace()
+			if _, inRunning := runningKeys[key]; inRunning {
+				continue
+			}
+			if _, inTarget := targetKeys[key]; inTarget {
+				removeKeys = append(removeKeys, r.Key())
+			}
+		}
+	}
+
+	return removeKeys
+}
