@@ -32,25 +32,51 @@ import (
 func (p *Plugin) executeK8sMultiBaselineRolloutStage(ctx context.Context, input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec], dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]) (sdk.StageStatus, []sdk.DeployTargetStatus) {
 	lp := input.Client.LogPersister()
 
-	cfg, err := input.Request.TargetDeploymentSource.AppConfig()
-	if err != nil {
-		lp.Errorf("Failed while decoding application config (%v)", err.Error())
+	targets, stageCfg, ok := baselineRolloutTargets(lp, input, dts)
+	if !ok {
 		return sdk.StageStatusFailure, nil
 	}
 
-	var stageCfg kubeconfig.K8sBaselineRolloutStageOptions
-	if len(input.Request.StageConfig) > 0 {
-		if err := json.Unmarshal(input.Request.StageConfig, &stageCfg); err != nil {
-			lp.Errorf("Failed while unmarshalling stage config (%v)", err)
-			return sdk.StageStatusFailure, nil
-		}
-	}
-
-	targets := filterStageTargets(buildStageTargets(lp, dts, cfg.Spec.Input.MultiTargets), stageCfg.MultiTargets)
 	return runOnTargets(ctx, lp, targets, func(ctx context.Context, dt *sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], mt *kubeconfig.KubernetesMultiTarget) sdk.StageStatus {
 		lp.Infof("Start baseline rollout for target %s", dt.Name)
 		return p.baselineRollout(ctx, input, dt, mt, stageCfg)
 	})
+}
+
+func resolveBaselineStageTargets(
+	lp sdk.StageLogPersister,
+	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
+	stageMultiTargets []string,
+	dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig],
+) (*sdk.ApplicationConfig[kubeconfig.KubernetesApplicationSpec], []stageTarget, bool) {
+	cfg, err := input.Request.RunningDeploymentSource.AppConfig()
+	if err != nil {
+		lp.Errorf("Failed while decoding application config (%v)", err.Error())
+		return nil, nil, false
+	}
+
+	targets := filterStageTargets(buildStageTargets(lp, dts, cfg.Spec.Input.MultiTargets), stageMultiTargets)
+	return cfg, targets, true
+}
+
+func baselineRolloutTargets(
+	lp sdk.StageLogPersister,
+	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
+	dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig],
+) ([]stageTarget, kubeconfig.K8sBaselineRolloutStageOptions, bool) {
+	var stageCfg kubeconfig.K8sBaselineRolloutStageOptions
+	if len(input.Request.StageConfig) > 0 {
+		if err := json.Unmarshal(input.Request.StageConfig, &stageCfg); err != nil {
+			lp.Errorf("Failed while unmarshalling stage config (%v)", err)
+			return nil, kubeconfig.K8sBaselineRolloutStageOptions{}, false
+		}
+	}
+
+	_, targets, ok := resolveBaselineStageTargets(lp, input, stageCfg.MultiTargets, dts)
+	if !ok {
+		return nil, kubeconfig.K8sBaselineRolloutStageOptions{}, false
+	}
+	return targets, stageCfg, true
 }
 
 func (p *Plugin) baselineRollout(
@@ -62,47 +88,13 @@ func (p *Plugin) baselineRollout(
 ) sdk.StageStatus {
 	lp := input.Client.LogPersister()
 
-	cfg, err := input.Request.TargetDeploymentSource.AppConfig()
-	if err != nil {
-		lp.Errorf("Failed while loading application config (%v)", err)
-		return sdk.StageStatusFailure
-	}
-
-	var (
-		appCfg          = cfg.Spec
-		variantLabel    = appCfg.VariantLabel.Key
-		baselineVariant = appCfg.VariantLabel.BaselineValue
-	)
-
 	toolRegistry := toolregistry.NewRegistry(input.Client.ToolRegistry())
 	loader := provider.NewLoader(toolRegistry)
 
-	// Baseline uses the RUNNING deployment source (current live version), not the target.
-	lp.Infof("Loading manifests at commit %s for handling", input.Request.RunningDeploymentSource.CommitHash)
-	manifests, err := p.loadManifests(ctx, &input.Request.Deployment, cfg.Spec, &input.Request.RunningDeploymentSource, loader, input.Logger, multiTarget)
-	if err != nil {
-		lp.Errorf("Failed while loading manifests (%v)", err)
+	appCfg, baselineManifests, ok := p.prepareBaselineManifests(ctx, lp, input, loader, multiTarget, stageCfg)
+	if !ok {
 		return sdk.StageStatusFailure
 	}
-	lp.Successf("Successfully loaded %d manifests", len(manifests))
-
-	if len(manifests) == 0 {
-		lp.Error("This application has no Kubernetes manifests to handle")
-		return sdk.StageStatusFailure
-	}
-
-	// Because the loaded manifests are read-only
-	// we duplicate them to avoid updating the shared manifests data in cache.
-	manifests = provider.DeepCopyManifests(manifests)
-
-	// Find and generate workload & service manifests for BASELINE variant.
-	baselineManifests, err := generateBaselineManifests(appCfg, manifests, stageCfg, variantLabel, baselineVariant)
-	if err != nil {
-		lp.Errorf("Unable to generate manifests for BASELINE variant (%v)", err)
-		return sdk.StageStatusFailure
-	}
-
-	addVariantLabelsAndAnnotations(baselineManifests, variantLabel, baselineVariant)
 
 	deployTargetConfig := dt.Config
 
@@ -129,6 +121,55 @@ func (p *Plugin) baselineRollout(
 
 	lp.Success("Successfully rolled out BASELINE variant")
 	return sdk.StageStatusSuccess
+}
+
+func (p *Plugin) prepareBaselineManifests(
+	ctx context.Context,
+	lp sdk.StageLogPersister,
+	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
+	loader loader,
+	multiTarget *kubeconfig.KubernetesMultiTarget,
+	stageCfg kubeconfig.K8sBaselineRolloutStageOptions,
+) (*kubeconfig.KubernetesApplicationSpec, []provider.Manifest, bool) {
+	// Baseline uses the RUNNING deployment source (current live version), not the target.
+	cfg, err := input.Request.RunningDeploymentSource.AppConfig()
+	if err != nil {
+		lp.Errorf("Failed while loading application config (%v)", err.Error())
+		return nil, nil, false
+	}
+
+	var (
+		appCfg          = cfg.Spec
+		variantLabel    = appCfg.VariantLabel.Key
+		baselineVariant = appCfg.VariantLabel.BaselineValue
+	)
+
+	lp.Infof("Loading manifests at commit %s for handling", input.Request.RunningDeploymentSource.CommitHash)
+	manifests, err := p.loadManifests(ctx, &input.Request.Deployment, appCfg, &input.Request.RunningDeploymentSource, loader, input.Logger, multiTarget)
+	if err != nil {
+		lp.Errorf("Failed while loading manifests (%v)", err)
+		return nil, nil, false
+	}
+	lp.Successf("Successfully loaded %d manifests", len(manifests))
+
+	if len(manifests) == 0 {
+		lp.Error("This application has no Kubernetes manifests to handle")
+		return nil, nil, false
+	}
+
+	// Because the loaded manifests are read-only
+	// we duplicate them to avoid updating the shared manifests data in cache.
+	manifests = provider.DeepCopyManifests(manifests)
+
+	// Find and generate workload & service manifests for BASELINE variant.
+	baselineManifests, err := generateBaselineManifests(appCfg, manifests, stageCfg, variantLabel, baselineVariant)
+	if err != nil {
+		lp.Errorf("Unable to generate manifests for BASELINE variant (%v)", err)
+		return nil, nil, false
+	}
+
+	addVariantLabelsAndAnnotations(baselineManifests, variantLabel, baselineVariant)
+	return appCfg, baselineManifests, true
 }
 
 func generateBaselineManifests(appCfg *kubeconfig.KubernetesApplicationSpec, manifests []provider.Manifest, opts kubeconfig.K8sBaselineRolloutStageOptions, variantLabel, variant string) ([]provider.Manifest, error) {
@@ -188,45 +229,29 @@ func generateBaselineManifests(appCfg *kubeconfig.KubernetesApplicationSpec, man
 	return baselineManifests, nil
 }
 
-func (p *Plugin) executeK8sMultiBaselineCleanStage(ctx context.Context, input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec], dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]) sdk.StageStatus {
-	lp := input.Client.LogPersister()
-
-	cfg, err := input.Request.TargetDeploymentSource.AppConfig()
-	if err != nil {
-		lp.Errorf("Failed while decoding application config (%v)", err)
-		return sdk.StageStatusFailure
-	}
-
+func baselineCleanTargets(
+	lp sdk.StageLogPersister,
+	input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec],
+	dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig],
+) (*sdk.ApplicationConfig[kubeconfig.KubernetesApplicationSpec], []stageTarget, bool) {
 	var stageCfg kubeconfig.K8sBaselineCleanStageOptions
 	if len(input.Request.StageConfig) > 0 {
 		if err := json.Unmarshal(input.Request.StageConfig, &stageCfg); err != nil {
 			lp.Errorf("Failed while unmarshalling stage config (%v)", err)
-			return sdk.StageStatusFailure
+			return nil, nil, false
 		}
 	}
 
-	deployTargetMap := make(map[string]*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig], len(dts))
-	for _, dt := range dts {
-		deployTargetMap[dt.Name] = dt
-	}
+	return resolveBaselineStageTargets(lp, input, stageCfg.MultiTargets, dts)
+}
 
-	targetConfigs := make([]stageTarget, 0, len(dts))
-	if len(cfg.Spec.Input.MultiTargets) == 0 {
-		for _, dt := range dts {
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt})
-		}
-	} else {
-		for _, mt := range cfg.Spec.Input.MultiTargets {
-			dt, ok := deployTargetMap[mt.Target.Name]
-			if !ok {
-				lp.Infof("Ignore multi target '%s': not matched any deployTarget", mt.Target.Name)
-				continue
-			}
-			targetConfigs = append(targetConfigs, stageTarget{deployTarget: dt, multiTarget: &mt})
-		}
-	}
+func (p *Plugin) executeK8sMultiBaselineCleanStage(ctx context.Context, input *sdk.ExecuteStageInput[kubeconfig.KubernetesApplicationSpec], dts []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]) sdk.StageStatus {
+	lp := input.Client.LogPersister()
 
-	targetConfigs = filterStageTargets(targetConfigs, stageCfg.MultiTargets)
+	cfg, targetConfigs, ok := baselineCleanTargets(lp, input, dts)
+	if !ok {
+		return sdk.StageStatusFailure
+	}
 
 	var eg errgroup.Group
 	for _, tc := range targetConfigs {
