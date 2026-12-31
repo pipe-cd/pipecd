@@ -60,12 +60,36 @@ func WaitDeploymentStatuses(
 			return
 		}
 
-		if _, ok := statusMap[resp.Deployment.Status]; !ok {
+		dep := resp.GetDeployment()
+		if dep == nil {
+			logger.Error("Received empty deployment response. Try again.")
 			shouldRetry = true
 			return
 		}
 
-		deploymentStatus = resp.Deployment.Status.String()
+		if _, ok := statusMap[dep.Status]; !ok {
+			if dep.Status.IsCompleted() {
+				if reason := dep.GetStatusReason(); reason != "" {
+					err = fmt.Errorf(
+						"deployment %q has already completed with status %s, so it will never reach any of the waiting statuses (reason: %s)",
+						deploymentID,
+						dep.Status,
+						reason,
+					)
+				} else {
+					err = fmt.Errorf(
+						"deployment %q has already completed with status %s, so it will never reach any of the waiting statuses",
+						deploymentID,
+						dep.Status,
+					)
+				}
+				return
+			}
+			shouldRetry = true
+			return
+		}
+
+		deploymentStatus = dep.Status.String()
 		return
 	}
 

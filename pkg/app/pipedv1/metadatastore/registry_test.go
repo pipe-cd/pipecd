@@ -16,6 +16,8 @@ package metadatastore
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -290,4 +292,54 @@ func TestRegistry(t *testing.T) {
 			assert.Error(t, err)
 		}
 	}
+}
+
+// TestRegistryConcurrentAccess registers, reads and deletes metadata stores
+// from many goroutines at once, the way concurrent deployments do.
+// Run it with -race to detect unsynchronized access to the stores map.
+func TestRegistryConcurrentAccess(t *testing.T) {
+	t.Parallel()
+
+	ac := &fakeAPIClient{
+		shared:  make(map[string]string, 0),
+		plugins: make(map[string]metadata, 0),
+		stages:  make(map[string]metadata, 0),
+	}
+	r := NewMetadataStoreRegistry(ac)
+	ctx := context.Background()
+
+	const workers = 20
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			d := &model.Deployment{
+				Id: fmt.Sprintf("deployment-%d", i),
+				MetadataV2: &model.DeploymentMetadata{
+					Shared: &model.DeploymentMetadata_KeyValues{
+						KeyValues: map[string]string{"key": "value"},
+					},
+				},
+			}
+			for j := 0; j < 50; j++ {
+				r.Register(d)
+				resp, err := r.GetDeploymentSharedMetadata(ctx, &service.GetDeploymentSharedMetadataRequest{
+					DeploymentId: d.Id,
+					Key:          "key",
+				})
+				if assert.NoError(t, err) {
+					assert.Equal(t, "value", resp.Value)
+				}
+				r.Delete(d.Id)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	_, err := r.GetDeploymentSharedMetadata(ctx, &service.GetDeploymentSharedMetadataRequest{
+		DeploymentId: "deployment-0",
+		Key:          "key",
+	})
+	assert.Error(t, err)
 }

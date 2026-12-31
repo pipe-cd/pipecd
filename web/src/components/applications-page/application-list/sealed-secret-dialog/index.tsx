@@ -65,10 +65,12 @@ export const SealedSecretDialog: FC<SealedSecretDialogProps> = memo(
 
     const handleOnEnter = useCallback(() => {
       formik.resetForm();
+      setSealedSecret(null);
     }, [formik]);
 
     const handleClose = useCallback(() => {
       onClose();
+      setSealedSecret(null);
     }, [onClose]);
 
     if (!application) {

@@ -17,10 +17,15 @@ package livestate
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+	"github.com/pipe-cd/piped-plugin-sdk-go/toolregistry/toolregistrytest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/terraform/config"
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/terraform/provider"
@@ -100,6 +105,37 @@ func TestMakeSyncState(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestGetLivestate_ReportsTerraformErrors(t *testing.T) {
+	t.Parallel()
+
+	appDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "main.tf"), []byte(`resource "terraform_data" "example" {
+  input = var.missing
+}
+`), 0o644))
+
+	p := &Plugin{}
+	_, err := p.GetLivestate(context.Background(), nil, []*sdk.DeployTarget[config.DeployTargetConfig]{{Name: "dt-1"}}, &sdk.GetLivestateInput[config.ApplicationConfigSpec]{
+		Request: sdk.GetLivestateRequest[config.ApplicationConfigSpec]{
+			DeploymentSource: sdk.DeploymentSource[config.ApplicationConfigSpec]{
+				ApplicationDirectory: appDir,
+				ApplicationConfig: &sdk.ApplicationConfig[config.ApplicationConfigSpec]{
+					Spec: &config.ApplicationConfigSpec{TerraformVersion: "1.12.0"},
+				},
+			},
+		},
+		Client: sdk.NewClient(nil, "terraform", "app-id", "", nil, toolregistrytest.NewTestToolRegistry(t)),
+		Logger: zap.NewNop(),
+	})
+	// Drift detection runs terraform with colors, which must not end up in the error.
+	require.ErrorContains(t, err, `failed to execute 'terraform plan' (exit status 1)
+Error: Reference to undeclared input variable
+
+  on main.tf line 2, in resource "terraform_data" "example":
+   2:   input = var.missing
+`)
 }
 
 func TestGetLivestate_DriftDetectionDisabled(t *testing.T) {

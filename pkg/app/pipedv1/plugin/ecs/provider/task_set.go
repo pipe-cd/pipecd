@@ -14,12 +14,18 @@
 
 package provider
 
-import "github.com/aws/aws-sdk-go-v2/service/ecs/types"
+import (
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ecs/types"
+)
 
 // IsPipeCDManagedTaskSet checks if the given TaskSet is managed by PipeCD ECS Plugin by looking for specific tags.
 func IsPipeCDManagedTaskSet(ts *types.TaskSet) bool {
+	if ts == nil {
+		return false
+	}
 	for _, tag := range ts.Tags {
-		if *tag.Key == LabelManagedBy && *tag.Value == ManagedByECSPlugin {
+		if aws.ToString(tag.Key) == LabelManagedBy && aws.ToString(tag.Value) == ManagedByECSPlugin {
 			return true
 		}
 	}

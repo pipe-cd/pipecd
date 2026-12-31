@@ -15,18 +15,81 @@
 package grpcapi
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
+	"github.com/pipe-cd/pipecd/pkg/app/server/service/webservice"
 	"github.com/pipe-cd/pipecd/pkg/cache"
 	"github.com/pipe-cd/pipecd/pkg/cache/cachetest"
+	"github.com/pipe-cd/pipecd/pkg/config"
 	"github.com/pipe-cd/pipecd/pkg/datastore"
 	"github.com/pipe-cd/pipecd/pkg/datastore/datastoretest"
+	"github.com/pipe-cd/pipecd/pkg/jwt"
+	"github.com/pipe-cd/pipecd/pkg/jwt/jwttest"
 	"github.com/pipe-cd/pipecd/pkg/model"
+	"github.com/pipe-cd/pipecd/pkg/rpc/rpcauth"
 )
+
+type listEventsStoreStub struct {
+	events []*model.Event
+	cursor string
+}
+
+func (s listEventsStoreStub) List(context.Context, datastore.ListOptions) ([]*model.Event, string, error) {
+	return s.events, s.cursor, nil
+}
+
+func TestListEventsWithoutOptions(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		events []*model.Event
+	}{
+		{name: "empty events"},
+		{name: "nonempty events", events: []*model.Event{{Id: "event-1"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctrl := gomock.NewController(t)
+			verifier := jwttest.NewMockVerifier(ctrl)
+			verifier.EXPECT().Verify("test-token").Return(&jwt.Claims{
+				Role: model.Role{
+					ProjectId:        "project-1",
+					ProjectRbacRoles: []string{model.BuiltinRBACRoleAdmin.String()},
+				},
+			}, nil)
+
+			api := &WebAPI{
+				eventStore: listEventsStoreStub{events: tc.events, cursor: "next"},
+				logger:     zap.NewNop(),
+			}
+			authorizer := webservice.NewRBACAuthorizer(t.Context(), nil, map[string]config.ControlPlaneProject{
+				"project-1": {},
+			}, zap.NewNop())
+			interceptor := rpcauth.JWTUnaryServerInterceptor(verifier, authorizer, zap.NewNop())
+			ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("cookie", "token=test-token"))
+			result, err := interceptor(ctx, &webservice.ListEventsRequest{}, &grpc.UnaryServerInfo{
+				FullMethod: "/grpc.service.webservice.WebService/ListEvents",
+			}, func(ctx context.Context, req any) (any, error) {
+				return api.ListEvents(ctx, req.(*webservice.ListEventsRequest))
+			})
+			require.NoError(t, err)
+			response, ok := result.(*webservice.ListEventsResponse)
+			require.True(t, ok)
+			assert.Equal(t, tc.events, response.Events)
+			assert.Equal(t, "next", response.Cursor)
+		})
+	}
+}
 
 func TestValidateAppBelongsToProject(t *testing.T) {
 	ctrl := gomock.NewController(t)

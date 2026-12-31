@@ -11,7 +11,7 @@ This page walks you through how to set up and use them.
 
 ## Monitoring overview
 
-![](/images/metrics-architecture.png)
+![The piped agent sends its metrics to the control plane admin server, which Prometheus and Grafana read](/images/metrics-architecture.png)
 <p style="text-align: center;">
 Monitoring Architecture
 </p>
@@ -25,7 +25,7 @@ Developers managing the piped agent can also get metrics directly from the piped
 ## Enable monitoring system
 To enable monitoring system for PipeCD, you first need to set the following value to `helm install` when [installing](../../../installation/install-control-plane/#2-preparing-control-plane-configuration-file-and-installing).
 
-```
+```console
 --set monitoring.enabled=true
 ```
 
@@ -33,26 +33,26 @@ To enable monitoring system for PipeCD, you first need to set the following valu
 
 If you've already enabled monitoring system in the previous section, you can access Grafana using port forwarding:
 
-```
+```console
 kubectl port-forward -n {NAMESPACE} svc/{PIPECD_RELEASE_NAME}-grafana 3000:80
 ```
 
-#### Control Plane dashboards
+### Control Plane dashboards
 There are three dashboards related to Control Plane:
 - Overview - usage stats of PipeCD
 - Incoming Requests - gRPC and HTTP requests stats to check for any negative impact on users
 - Go - processes stats of PipeCD components
 
-#### `piped` dashboards
+### `piped` dashboards
 Visualize the metrics of `piped` registered in the Control plane.
 - Overview - usage stats of piped agents
 - Process - resource usage of piped agent
 - Go - processes stats of piped agents.
 
-#### Cluster dashboards
+### Cluster dashboards
 Because cluster dashboards tracks cluster-wide metrics, defaults to disable. You can enable it with:
 
-```
+```console
 --monitoring.clusterStats=true
 ```
 
@@ -82,11 +82,11 @@ prometheus:
 
 And give it to the `helm install` command when [installing](../../../installation/install-control-plane/#2-preparing-control-plane-configuration-file-and-installing).
 
-```
+```console
 --values=values.yaml
 ```
 
-See [here](https://prometheus.io/docs/alerting/latest/configuration/) for more details on AlertManager's configuration.
+See the [Alertmanager configuration documentation](https://prometheus.io/docs/alerting/latest/configuration/) for more details.
 
 ## `piped` agent metrics
 
