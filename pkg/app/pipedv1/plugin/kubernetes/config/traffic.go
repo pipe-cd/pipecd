@@ -86,6 +86,36 @@ func (opts K8sTrafficRoutingStageOptions) Percentages() (primary, canary, baseli
 	return opts.Primary.Int(), opts.Canary.Int(), opts.Baseline.Int()
 }
 
+// Validate checks that "all", when set, names a known variant, and otherwise
+// that every percentage is between 0 and 100 and canary plus baseline is at
+// most 100. Primary receives the rest when it is omitted, so a primary that is
+// given must make the three add up to exactly 100.
+func (opts K8sTrafficRoutingStageOptions) Validate() error {
+	switch opts.All {
+	case "primary", "canary", "baseline":
+		return nil
+	case "":
+	default:
+		return fmt.Errorf("invalid traffic routing option all %q: must be primary, canary or baseline", opts.All)
+	}
+	primary, canary, baseline := opts.Percentages()
+	for _, v := range []struct {
+		name  string
+		value int
+	}{{"primary", primary}, {"canary", canary}, {"baseline", baseline}} {
+		if v.value < 0 || v.value > 100 {
+			return fmt.Errorf("invalid traffic routing percentage %s=%d: must be between 0 and 100", v.name, v.value)
+		}
+	}
+	if canary+baseline > 100 {
+		return fmt.Errorf("invalid traffic routing percentages: canary=%d and baseline=%d add up to more than 100", canary, baseline)
+	}
+	if primary != 0 && primary+canary+baseline != 100 {
+		return fmt.Errorf("invalid traffic routing percentages: primary=%d, canary=%d, baseline=%d add up to %d, want 100", primary, canary, baseline, primary+canary+baseline)
+	}
+	return nil
+}
+
 // DisplayString returns the display string for the K8sTrafficRoutingStageOptions.
 // This is used to display the traffic routing configuration in the UI.
 func (opts K8sTrafficRoutingStageOptions) DisplayString() string {

@@ -245,3 +245,38 @@ func TestK8sTrafficRoutingStageOptions_DisplayString(t *testing.T) {
 		})
 	}
 }
+
+func TestK8sTrafficRoutingStageOptions_Validate(t *testing.T) {
+	t.Parallel()
+
+	pct := func(n int) unit.Percentage { return unit.Percentage{Number: n} }
+	tests := []struct {
+		name    string
+		opts    K8sTrafficRoutingStageOptions
+		wantErr bool
+	}{
+		{name: "all primary", opts: K8sTrafficRoutingStageOptions{All: "primary"}},
+		{name: "all baseline ignores percentages", opts: K8sTrafficRoutingStageOptions{All: "baseline", Primary: pct(80)}},
+		{name: "unknown all", opts: K8sTrafficRoutingStageOptions{All: "stable"}, wantErr: true},
+		{name: "primary and canary sum to 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(80), Canary: pct(20)}},
+		{name: "three variants sum to 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(50), Canary: pct(25), Baseline: pct(25)}},
+		{name: "sum above 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(80), Canary: pct(80)}, wantErr: true},
+		{name: "sum below 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(50), Canary: pct(20)}, wantErr: true},
+		{name: "canary only, primary gets the rest", opts: K8sTrafficRoutingStageOptions{Canary: pct(30)}},
+		{name: "canary and baseline above 100", opts: K8sTrafficRoutingStageOptions{Canary: pct(60), Baseline: pct(50)}, wantErr: true},
+		{name: "canary above 100", opts: K8sTrafficRoutingStageOptions{Canary: pct(150)}, wantErr: true},
+		{name: "negative percentage", opts: K8sTrafficRoutingStageOptions{Primary: pct(120), Canary: pct(-20)}, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.opts.Validate()
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
