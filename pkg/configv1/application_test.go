@@ -702,7 +702,6 @@ func TestLoadApplication(t *testing.T) {
 	}
 }
 
-
 func TestKubernetesDriftDetectionValidateIgnoreFields(t *testing.T) {
 	testcases := []struct {
 		name    string
@@ -716,10 +715,13 @@ func TestKubernetesDriftDetectionValidateIgnoreFields(t *testing.T) {
 		{name: "empty key", field: "#spec.replicas", wantErr: true},
 		{name: "missing name", field: "apps/v1:Deployment:default#spec.replicas", wantErr: true},
 		{name: "empty apiVersion", field: ":Deployment:default:my-app#spec.replicas", wantErr: true},
+		{name: "whitespace namespace", field: "apps/v1:Deployment: :my-app#spec.replicas", wantErr: true},
+		{name: "whitespace apiVersion", field: " :Deployment:default:my-app#spec.replicas", wantErr: true},
+		{name: "whitespace field path", field: "apps/v1:Deployment:default:my-app#   ", wantErr: true},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
-			d := DriftDetection{Enabled: true, IgnoreFields: []string{tc.field}}
+			d := DriftDetection{IgnoreFields: []string{tc.field}}
 			err := d.Validate()
 			if tc.wantErr {
 				assert.Error(t, err)
