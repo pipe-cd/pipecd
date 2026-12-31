@@ -294,7 +294,7 @@ func TestPlugin_executeK8sSyncStage_withPrune_failedToDelete(t *testing.T) {
 		},
 	}
 
-	running := filepath.Join("./", "testdata", "prune", "running")
+	running := filepath.Join("./", "testdata", "prune_failed_to_delete", "running")
 	runningCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(running, "app.pipecd.yaml"), "kubernetes")
 
 	runningInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
@@ -394,8 +394,11 @@ func TestPlugin_executeK8sSyncStage_withPrune_failedToDelete(t *testing.T) {
 	status = plugin.executeK8sSyncStage(ctx, targetInput, deployTargets)
 	assert.Equal(t, sdk.StageStatusFailure, status)
 
+	// The Service is kept, and the ConfigMap is still deleted.
 	_, err = services.Get(ctx, "simple", metav1.GetOptions{})
 	require.NoError(t, err)
+	_, err = dynamicClient.Resource(schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	assert.True(t, apierrors.IsNotFound(err), "expected the ConfigMap to be deleted, got %v", err)
 }
 
 func TestPlugin_executeK8sSyncStage_withPrune_changesNamespace(t *testing.T) {
