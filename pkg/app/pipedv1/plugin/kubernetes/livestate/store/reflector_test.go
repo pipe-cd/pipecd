@@ -17,9 +17,14 @@ package store
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"go.uber.org/zap"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/cache"
 
 	kubeconfig "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/config"
+	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/provider"
 )
 
 func TestResourceMatcher_matchGVK(t *testing.T) {
@@ -212,5 +217,42 @@ func TestNewResourceMatcher(t *testing.T) {
 	}
 	if len(matcher.excludes) != 2 {
 		t.Errorf("Expected 2 excludes, got %d", len(matcher.excludes))
+	}
+}
+
+type recordingEventHandler struct {
+	deleted []provider.Manifest
+}
+
+func (h *recordingEventHandler) onAdd(provider.Manifest)         {}
+func (h *recordingEventHandler) onUpdate(_, _ provider.Manifest) {}
+func (h *recordingEventHandler) onDelete(m provider.Manifest)    { h.deleted = append(h.deleted, m) }
+
+func TestReflectorOnDelete(t *testing.T) {
+	t.Parallel()
+
+	obj := &unstructured.Unstructured{}
+	obj.SetAPIVersion("v1")
+	obj.SetKind("ConfigMap")
+	obj.SetNamespace("default")
+	obj.SetName("cm")
+
+	testcases := []struct {
+		name string
+		obj  any
+		want int
+	}{
+		{name: "object", obj: obj, want: 1},
+		{name: "tombstone", obj: cache.DeletedFinalStateUnknown{Key: "default/cm", Obj: obj}, want: 1},
+		{name: "tombstone of another type", obj: cache.DeletedFinalStateUnknown{Key: "default/cm", Obj: "not an object"}, want: 0},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := &recordingEventHandler{}
+			r := &reflector{resourceEventHandler: h, logger: zap.NewNop()}
+			r.OnDelete(tc.obj)
+			assert.Len(t, h.deleted, tc.want)
+		})
 	}
 }
