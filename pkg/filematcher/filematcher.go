@@ -209,7 +209,14 @@ func (p *Pattern) regexpString() string {
 			regStr += "[^" + escSL + "]"
 		case '[':
 			regStr += "["
-			if scan.Peek() == '^' {
+			// An escape in a POSIX class name makes it literal glob text.
+			if scan.Peek() == ':' && sl != `\` {
+				name, _, _ := strings.Cut(pattern[scan.Pos().Offset:], "]")
+				if strings.Contains(name, `\`) {
+					scan.Next()
+					regStr += `\:`
+				}
+			} else if scan.Peek() == '^' {
 				scan.Next()
 				regStr += "^"
 			}
@@ -227,7 +234,13 @@ func (p *Pattern) regexpString() string {
 				continue
 			}
 			if scan.Peek() != scanner.EOF {
-				regStr += `\` + string(scan.Next())
+				next := string(scan.Next())
+				// QuoteMeta does not escape range or POSIX class delimiters.
+				if next == "-" || next == ":" {
+					regStr += `\` + next
+				} else {
+					regStr += regexp.QuoteMeta(next)
+				}
 			} else {
 				regStr += `\`
 			}
