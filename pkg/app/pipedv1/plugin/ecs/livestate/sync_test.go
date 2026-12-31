@@ -101,6 +101,86 @@ func TestComputeSyncState_ExternalControllerUnchanged(t *testing.T) {
 	assert.Equal(t, "No PRIMARY task set found", got.ShortReason)
 }
 
+func TestComputeSyncState_ExternalController(t *testing.T) {
+	t.Parallel()
+
+	extSvc := func() *types.Service {
+		svc := ecsControllerService("")
+		svc.DeploymentController = &types.DeploymentController{Type: types.DeploymentControllerTypeExternal}
+		return svc
+	}
+
+	tests := []struct {
+		name            string
+		taskSets        []types.TaskSet
+		commitHash      string
+		wantStatus      sdk.ApplicationSyncStatus
+		wantShortReason string
+		wantReason      string
+	}{
+		{
+			name: "same commit on PRIMARY task set",
+			taskSets: []types.TaskSet{
+				{
+					Status: aws.String("PRIMARY"),
+					Tags:   []types.Tag{{Key: aws.String(provider.LabelCommitHash), Value: aws.String("abc")}},
+				},
+			},
+			commitHash: "abc",
+			wantStatus: sdk.ApplicationSyncStateSynced,
+		},
+		{
+			name: "different commit on PRIMARY task set",
+			taskSets: []types.TaskSet{
+				{
+					Status: aws.String("PRIMARY"),
+					Tags:   []types.Tag{{Key: aws.String(provider.LabelCommitHash), Value: aws.String("old")}},
+				},
+			},
+			commitHash:      "abc",
+			wantStatus:      sdk.ApplicationSyncStateOutOfSync,
+			wantShortReason: "Deployed commit does not match current commit",
+			wantReason:      "deployed: old, expected: abc",
+		},
+		{
+			name: "missing commit hash tag on PRIMARY task set",
+			taskSets: []types.TaskSet{
+				{
+					Status: aws.String("PRIMARY"),
+					Tags:   []types.Tag{{Key: aws.String("other"), Value: aws.String("value")}},
+				},
+			},
+			commitHash:      "abc",
+			wantStatus:      sdk.ApplicationSyncStateOutOfSync,
+			wantShortReason: "No commit hash tag found on PRIMARY task set",
+		},
+		{
+			name: "no commit to compare skips tag check",
+			taskSets: []types.TaskSet{
+				{
+					Status: aws.String("PRIMARY"),
+				},
+			},
+			commitHash: "",
+			wantStatus: sdk.ApplicationSyncStateSynced,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := computeSyncState(
+				&queryResourcesResult{Service: extSvc(), TaskSets: tc.taskSets},
+				types.Service{ServiceName: aws.String("svc")},
+				tc.commitHash,
+			)
+			assert.Equal(t, tc.wantStatus, got.Status)
+			assert.Equal(t, tc.wantShortReason, got.ShortReason)
+			assert.Equal(t, tc.wantReason, got.Reason)
+		})
+	}
+}
+
 func TestServiceHealthStatus_ECSController(t *testing.T) {
 	t.Parallel()
 

@@ -75,23 +75,30 @@ func computeExternalControllerSyncState(result *queryResourcesResult, commitHash
 	//
 	// When commitHash is empty (e.g. the deployment source has no VCS info),
 	// we skip this check rather than producing a false OUT_OF_SYNC.
-	if commitHash != "" {
-		for _, tag := range primaryTaskSet.Tags {
-			if aws.ToString(tag.Key) == provider.LabelCommitHash {
-				liveCommit := aws.ToString(tag.Value)
-				if liveCommit != commitHash {
-					return sdk.ApplicationSyncState{
-						Status:      sdk.ApplicationSyncStateOutOfSync,
-						ShortReason: "Deployed commit does not match current commit",
-						Reason:      fmt.Sprintf("deployed: %s, expected: %s", liveCommit, commitHash),
-					}
-				}
-				break
-			}
-		}
+	if commitHash == "" {
+		return sdk.ApplicationSyncState{Status: sdk.ApplicationSyncStateSynced}
 	}
 
-	return sdk.ApplicationSyncState{Status: sdk.ApplicationSyncStateSynced}
+	for _, tag := range primaryTaskSet.Tags {
+		if aws.ToString(tag.Key) != provider.LabelCommitHash {
+			continue
+		}
+		if liveCommit := aws.ToString(tag.Value); liveCommit != commitHash {
+			return sdk.ApplicationSyncState{
+				Status:      sdk.ApplicationSyncStateOutOfSync,
+				ShortReason: "Deployed commit does not match current commit",
+				Reason:      fmt.Sprintf("deployed: %s, expected: %s", liveCommit, commitHash),
+			}
+		}
+		return sdk.ApplicationSyncState{Status: sdk.ApplicationSyncStateSynced}
+	}
+
+	// PipeCD sets the commit hash tag when creating a task set, so its absence means
+	// the active task set was not deployed by PipeCD for the target commit.
+	return sdk.ApplicationSyncState{
+		Status:      sdk.ApplicationSyncStateOutOfSync,
+		ShortReason: "No commit hash tag found on PRIMARY task set",
+	}
 }
 
 // deploymentControllerType returns the deployment controller of the live service.
