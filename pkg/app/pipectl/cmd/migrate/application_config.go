@@ -291,12 +291,12 @@ func (c *applicationConfig) migrateApplicationConfig(_ context.Context, configFi
 	planner, _ := spec["planner"].(map[string]any)
 	if _, ok := planner["autoRollback"]; !ok {
 		input, _ := oldSpec["input"].(map[string]any)
-		autoRollback, ok := input["autoRollback"]
-		if !ok && config.Kind(cfg["kind"].(string)) == config.KindTerraformApp {
+		autoRollback := input["autoRollback"]
+		if autoRollback == nil && config.Kind(cfg["kind"].(string)) == config.KindTerraformApp {
 			// Unlike the other kinds, a TerraformApp doesn't roll back by default.
-			autoRollback, ok = false, true
+			autoRollback = false
 		}
-		if ok {
+		if autoRollback != nil {
 			if planner == nil {
 				planner = make(map[string]any)
 			}

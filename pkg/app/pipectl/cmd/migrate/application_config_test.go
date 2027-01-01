@@ -311,6 +311,29 @@ func TestApplicationConfig_migrateApplicationConfig(t *testing.T) {
 			},
 		},
 		{
+			name: "null autoRollback in a TerraformApp input is treated as unset",
+			inputConfig: map[string]any{
+				"kind":       "TerraformApp",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "terraform-app",
+					"input": map[string]any{
+						"autoRollback": nil,
+					},
+				},
+			},
+			expected: map[string]any{
+				"kind":       "Application",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "terraform-app",
+					"planner": map[string]any{
+						"autoRollback": false,
+					},
+				},
+			},
+		},
+		{
 			name: "unsupported application kind",
 			inputConfig: map[string]any{
 				"kind":       "Application",
