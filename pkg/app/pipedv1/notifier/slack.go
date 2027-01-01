@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -205,9 +206,10 @@ func (s *slack) buildSlackMessage(event model.NotificationEvent, webURL string) 
 		fields            []slackField
 	)
 
+	// The event is shared by all receivers, so its accounts and groups must not be modified here.
 	generateDeploymentEventData := func(d *model.Deployment, accounts []string, groups []string) {
-		accountsStr := getAccountsAsString(accounts)
-		groupsStr := getGroupsAsString(groups)
+		accountsStr := getAccountsAsString(slices.Concat(accounts, s.config.MentionedAccounts))
+		groupsStr := getGroupsAsString(slices.Concat(groups, s.config.MentionedGroups))
 		link = fmt.Sprintf("%s/deployments/%s?project=%s", webURL, d.Id, d.ProjectId)
 		fields = []slackField{
 			{"Project", truncateText(d.ProjectId, 8), true},
@@ -222,8 +224,8 @@ func (s *slack) buildSlackMessage(event model.NotificationEvent, webURL string) 
 	}
 
 	generateDeploymentEventDataForTriggerFailed := func(app *model.Application, hash string, msg string, accounts []string, groups []string) {
-		accountsStr := getAccountsAsString(accounts)
-		groupsStr := getGroupsAsString(groups)
+		accountsStr := getAccountsAsString(slices.Concat(accounts, s.config.MentionedAccounts))
+		groupsStr := getGroupsAsString(slices.Concat(groups, s.config.MentionedGroups))
 		link = fmt.Sprintf("%s/applications/%s?project=%s", webURL, app.Id, app.ProjectId)
 		commitURL, err := git.MakeCommitURL(app.GitPath.Repo.Remote, hash)
 		if err != nil {
@@ -274,53 +276,39 @@ func (s *slack) buildSlackMessage(event model.NotificationEvent, webURL string) 
 	switch event.Type {
 	case model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGERED:
 		md := event.Metadata.(*model.NotificationEventDeploymentTriggered)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Triggered a new deployment for %q", md.Deployment.ApplicationName)
 		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_PLANNED:
 		md := event.Metadata.(*model.NotificationEventDeploymentPlanned)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Deployment for %q was planned", md.Deployment.ApplicationName)
 		text = md.Summary
 		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_STARTED:
 		md := event.Metadata.(*model.NotificationEventDeploymentStarted)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Deployment for %q was started", md.Deployment.ApplicationName)
 		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_WAIT_APPROVAL:
 		md := event.Metadata.(*model.NotificationEventDeploymentWaitApproval)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Deployment for %q is waiting for an approval", md.Deployment.ApplicationName)
 		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_APPROVED:
 		md := event.Metadata.(*model.NotificationEventDeploymentApproved)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Deployment for %q was approved", md.Deployment.ApplicationName)
 		text = fmt.Sprintf("Approved by %s", md.Approver)
 		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_SUCCEEDED:
 		md := event.Metadata.(*model.NotificationEventDeploymentSucceeded)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Deployment for %q was completed successfully", md.Deployment.ApplicationName)
 		color = slackSuccessColor
 		generateDeploymentEventData(md.Deployment, md.MentionedAccounts, md.MentionedGroups)
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_FAILED:
 		md := event.Metadata.(*model.NotificationEventDeploymentFailed)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Deployment for %q was failed", md.Deployment.ApplicationName)
 		text = md.Reason
 		color = slackErrorColor
@@ -328,8 +316,6 @@ func (s *slack) buildSlackMessage(event model.NotificationEvent, webURL string) 
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_CANCELLED:
 		md := event.Metadata.(*model.NotificationEventDeploymentCancelled)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Deployment for %q was cancelled", md.Deployment.ApplicationName)
 		text = fmt.Sprintf("Cancelled by %s", md.Commander)
 		color = slackWarnColor
@@ -337,8 +323,6 @@ func (s *slack) buildSlackMessage(event model.NotificationEvent, webURL string) 
 
 	case model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGER_FAILED:
 		md := event.Metadata.(*model.NotificationEventDeploymentTriggerFailed)
-		md.MentionedAccounts = append(md.MentionedAccounts, s.config.MentionedAccounts...)
-		md.MentionedGroups = append(md.MentionedGroups, s.config.MentionedGroups...)
 		title = fmt.Sprintf("Failed to trigger a new deployment for %s", md.Application.Name)
 		text = md.Reason
 		generateDeploymentEventDataForTriggerFailed(md.Application, md.CommitHash, md.CommitMessage, md.MentionedAccounts, md.MentionedGroups)

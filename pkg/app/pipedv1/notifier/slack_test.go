@@ -14,7 +14,16 @@
 
 package notifier
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	config "github.com/pipe-cd/pipecd/pkg/configv1"
+	"github.com/pipe-cd/pipecd/pkg/model"
+)
 
 func Test_getAccountsAsString(t *testing.T) {
 	t.Parallel()
@@ -85,6 +94,90 @@ func Test_getGroupsAsString(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("getGroupsAsString(): got %s, want %s", got, tt.want)
 			}
+		})
+	}
+}
+
+func TestBuildSlackMessageMentions(t *testing.T) {
+	t.Parallel()
+
+	deployment := &model.Deployment{Id: "deployment-id", ApplicationName: "app", Trigger: &model.DeploymentTrigger{Commander: "commander"}}
+	application := &model.Application{
+		Id:      "app-id",
+		Name:    "app",
+		GitPath: &model.ApplicationGitPath{Repo: &model.ApplicationGitRepository{Remote: "git@github.com:org/repo.git"}},
+	}
+	// The accounts and groups which are configured in the application configuration.
+	accounts, groups := []string{"app-user"}, []string{"app-group"}
+
+	type mentions interface {
+		GetMentionedAccounts() []string
+		GetMentionedGroups() []string
+	}
+	tests := []struct {
+		eventType model.NotificationEventType
+		metadata  mentions
+	}{
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGERED,
+			metadata:  &model.NotificationEventDeploymentTriggered{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_PLANNED,
+			metadata:  &model.NotificationEventDeploymentPlanned{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_STARTED,
+			metadata:  &model.NotificationEventDeploymentStarted{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_WAIT_APPROVAL,
+			metadata:  &model.NotificationEventDeploymentWaitApproval{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_APPROVED,
+			metadata:  &model.NotificationEventDeploymentApproved{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_SUCCEEDED,
+			metadata:  &model.NotificationEventDeploymentSucceeded{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_FAILED,
+			metadata:  &model.NotificationEventDeploymentFailed{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_CANCELLED,
+			metadata:  &model.NotificationEventDeploymentCancelled{Deployment: deployment, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+		{
+			eventType: model.NotificationEventType_EVENT_DEPLOYMENT_TRIGGER_FAILED,
+			metadata:  &model.NotificationEventDeploymentTriggerFailed{Application: application, MentionedAccounts: accounts, MentionedGroups: groups},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.eventType.String(), func(t *testing.T) {
+			t.Parallel()
+
+			// The notifier gives the same event to every receiver.
+			event := model.NotificationEvent{Type: tt.eventType, Metadata: tt.metadata}
+			for _, receiver := range []string{"dev", "prod"} {
+				sender, err := newSlackSender(receiver, config.NotificationReceiverSlack{
+					HookURL:           "https://slack.example.com/" + receiver,
+					MentionedAccounts: []string{receiver + "-user"},
+					MentionedGroups:   []string{receiver + "-group"},
+				}, "https://pipecd.example.com", zap.NewNop())
+				require.NoError(t, err)
+
+				msg, ok := sender.buildSlackMessage(event, "https://pipecd.example.com")
+				require.True(t, ok)
+				require.Len(t, msg.Attachments, 1)
+				assert.Contains(t, msg.Attachments[0].Fields, slackField{"Mention To Users", "<@app-user> <@" + receiver + "-user>", true})
+				assert.Contains(t, msg.Attachments[0].Fields, slackField{"Mention To Groups", "<!subteam^app-group> <!subteam^" + receiver + "-group>", true})
+			}
+
+			assert.Equal(t, []string{"app-user"}, tt.metadata.GetMentionedAccounts())
+			assert.Equal(t, []string{"app-group"}, tt.metadata.GetMentionedGroups())
 		})
 	}
 }
