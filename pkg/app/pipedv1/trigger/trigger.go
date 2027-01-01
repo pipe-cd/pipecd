@@ -258,7 +258,13 @@ func (t *Trigger) checkRepoCandidates(ctx context.Context, repoID string, cs []c
 		}
 
 		if !shouldTrigger {
-			t.commitStore.Put(app.Id, headCommit.Hash)
+			// Only the commit determiner compares the head commit with the last triggered one,
+			// so only its decision means the head commit has been checked for this application.
+			// The other kinds decide for different reasons (e.g. a disabled onCommand),
+			// and recording the head commit there would hide a commit that was never checked.
+			if c.kind == model.TriggerKind_ON_COMMIT {
+				t.commitStore.Put(app.Id, headCommit.Hash)
+			}
 			continue
 		}
 
