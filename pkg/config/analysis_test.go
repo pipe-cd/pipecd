@@ -24,6 +24,11 @@ func floatPointer(v float64) *float64 {
 	return &v
 }
 
+func TestAnalysisMetricsValidateRejectsNegative(t *testing.T) {
+	assert.Error(t, (&AnalysisMetrics{Interval: -1}).Validate())
+	assert.Error(t, (&AnalysisMetrics{Interval: 1, FailureLimit: -1}).Validate())
+}
+
 func TestAnalysisExpectedString(t *testing.T) {
 	testcases := []struct {
 		name string
