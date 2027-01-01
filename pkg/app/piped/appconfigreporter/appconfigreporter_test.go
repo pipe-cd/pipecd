@@ -27,6 +27,7 @@ import (
 
 	"github.com/pipe-cd/pipecd/pkg/app/server/service/pipedservice"
 	"github.com/pipe-cd/pipecd/pkg/config"
+	"github.com/pipe-cd/pipecd/pkg/git"
 	"github.com/pipe-cd/pipecd/pkg/model"
 )
 
@@ -427,4 +428,55 @@ func TestReporter_updateUnregisteredApps_retryEmptyReport(t *testing.T) {
 	// There is nothing to report after that.
 	require.NoError(t, r.updateUnregisteredApps(context.Background()))
 	assert.Equal(t, 2, client.reports)
+}
+
+type fakeRepo struct {
+	git.Repo
+	path string
+}
+
+func (r *fakeRepo) GetPath() string {
+	return r.path
+}
+
+func TestReporter_updateUnregisteredApps_failedNonEmptyReport(t *testing.T) {
+	t.Parallel()
+
+	registered := []*model.Application{
+		{Id: "id-1", GitPath: &model.ApplicationGitPath{Repo: &model.ApplicationGitRepository{Id: "repo-1"}, Path: "app-1", ConfigFilename: "app.pipecd.yaml"}},
+	}
+	client := &fakeAPIClient{}
+	lister := &fakeApplicationLister{apps: registered}
+	r := &Reporter{
+		apiClient:         client,
+		applicationLister: lister,
+		config:            &config.PipedSpec{PipedID: "piped-1"},
+		gitRepos:          map[string]git.Repo{"repo-1": &fakeRepo{path: "path/to/repo-1"}},
+		fileSystem: fstest.MapFS{
+			"path/to/repo-1/app-1/app.pipecd.yaml": &fstest.MapFile{Data: []byte(`
+apiVersion: pipecd.dev/v1beta1
+kind: KubernetesApp
+spec:
+  name: app-1
+  labels:
+    key-1: value-1`)},
+		},
+		logger: zap.NewNop(),
+	}
+
+	// The empty list is received.
+	require.NoError(t, r.updateUnregisteredApps(context.Background()))
+	assert.Equal(t, 1, client.reports)
+
+	// The control plane may have saved the app even if the report fails.
+	lister.apps = nil
+	client.err = errors.New("unavailable")
+	require.Error(t, r.updateUnregisteredApps(context.Background()))
+	assert.Equal(t, 2, client.reports)
+
+	// So the empty list must be sent again.
+	lister.apps = registered
+	client.err = nil
+	require.NoError(t, r.updateUnregisteredApps(context.Background()))
+	assert.Equal(t, 3, client.reports)
 }

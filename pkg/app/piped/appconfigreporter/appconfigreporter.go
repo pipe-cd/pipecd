@@ -206,8 +206,8 @@ func (r *Reporter) updateUnregisteredApps(ctx context.Context) error {
 		unregisteredApps = append(unregisteredApps, us...)
 	}
 
-	// Even if the result is zero, we need to report at least once.
-	// However, it should return after the second time which is unnecessary.
+	// Even if the result is zero, we need to report it until it succeeds once.
+	// After that, reporting zero again is unnecessary.
 	if len(unregisteredApps) == 0 && r.sweptUnregisteredApps {
 		return nil
 	}
