@@ -95,8 +95,8 @@ func (a *metricsAnalyzer) run(ctx context.Context) error {
 			default:
 				return fmt.Errorf("unknown strategy %q given", a.cfg.Strategy)
 			}
-			// Ignore parent's context deadline exceeded error, and return immediately.
-			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == context.DeadlineExceeded {
+			// The query was stopped because the stage is over, so it is not a failure.
+			if isStoppedByContext(ctx, err) {
 				return nil
 			}
 			if errors.Is(err, metrics.ErrNoDataFound) && a.cfg.SkipOnNoData {

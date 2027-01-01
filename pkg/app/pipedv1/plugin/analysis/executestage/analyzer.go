@@ -82,8 +82,8 @@ func (a *analyzer) run(ctx context.Context) error {
 		select {
 		case <-ticker.C:
 			expected, reason, err := a.evaluate(ctx, a.query)
-			// Ignore parent's context deadline exceeded error, and return immediately.
-			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == context.DeadlineExceeded {
+			// The query was stopped because the stage is over, so it is not a failure.
+			if isStoppedByContext(ctx, err) {
 				return nil
 			}
 			if errors.Is(err, metrics.ErrNoDataFound) && a.skipOnNoData {
@@ -108,4 +108,11 @@ func (a *analyzer) run(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// isStoppedByContext reports whether the query was stopped by the given context,
+// which ends when the duration of the stage has passed or the stage was skipped or cancelled.
+// The timeout of the query itself is not counted, as the context is still alive then.
+func isStoppedByContext(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && errors.Is(err, ctx.Err())
 }
