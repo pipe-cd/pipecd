@@ -287,6 +287,24 @@ func (c *applicationConfig) migrateApplicationConfig(_ context.Context, configFi
 		return fmt.Errorf("unsupported application kind: %s", cfg["kind"])
 	}
 
+	// pipedv0 reads autoRollback from spec.input, but pipedv1 only reads spec.planner.autoRollback.
+	planner, _ := spec["planner"].(map[string]any)
+	if _, ok := planner["autoRollback"]; !ok {
+		input, _ := oldSpec["input"].(map[string]any)
+		autoRollback, ok := input["autoRollback"]
+		if !ok && config.Kind(cfg["kind"].(string)) == config.KindTerraformApp {
+			// Unlike the other kinds, a TerraformApp doesn't roll back by default.
+			autoRollback, ok = false, true
+		}
+		if ok {
+			if planner == nil {
+				planner = make(map[string]any)
+			}
+			planner["autoRollback"] = autoRollback
+			spec["planner"] = planner
+		}
+	}
+
 	migrated["spec"] = spec
 
 	yamlData, err := yaml.Marshal(migrated)
