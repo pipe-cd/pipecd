@@ -85,7 +85,7 @@ func (c *backup) run(ctx context.Context, input cli.Input) error {
 	input.Logger.Info(fmt.Sprintf("Found %d application(s)", len(applications)))
 
 	// Discover unique piped IDs from the application list, then fetch piped details.
-	pipeds, err := fetchPipeds(ctx, cli, applications, input.Logger)
+	pipeds, err := fetchPipeds(ctx, cli, applications)
 	if err != nil {
 		return fmt.Errorf("failed to fetch pipeds: %w", err)
 	}
@@ -156,7 +156,7 @@ func listApplicationsByDisabledStatus(ctx context.Context, cli apiservice.Client
 }
 
 // fetchPipeds collects the unique piped IDs from the applications and fetches each piped's details.
-func fetchPipeds(ctx context.Context, cli apiservice.Client, applications []*model.Application, logger *zap.Logger) ([]*model.Piped, error) {
+func fetchPipeds(ctx context.Context, cli apiservice.Client, applications []*model.Application) ([]*model.Piped, error) {
 	seen := make(map[string]struct{})
 	pipeds := make([]*model.Piped, 0, 10)
 
@@ -168,8 +168,7 @@ func fetchPipeds(ctx context.Context, cli apiservice.Client, applications []*mod
 
 		resp, err := cli.GetPiped(ctx, &apiservice.GetPipedRequest{PipedId: app.PipedId})
 		if err != nil {
-			logger.Warn("failed to fetch piped, skipping", zap.String("piped-id", app.PipedId), zap.Error(err))
-			continue
+			return nil, fmt.Errorf("failed to get piped %q: %w", app.PipedId, err)
 		}
 		pipeds = append(pipeds, resp.Piped)
 	}
