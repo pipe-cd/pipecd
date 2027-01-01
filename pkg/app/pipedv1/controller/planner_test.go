@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -38,11 +39,12 @@ import (
 
 type fakePlugin struct {
 	pluginapi.PluginClient
-	syncStrategy   *deployment.DetermineStrategyResponse
-	quickStages    []*model.PipelineStage
-	pipelineStages []*model.PipelineStage
-	rollbackStages []*model.PipelineStage
-	stageStatusMap map[string]model.StageStatus
+	syncStrategy         *deployment.DetermineStrategyResponse
+	determineStrategyErr error
+	quickStages          []*model.PipelineStage
+	pipelineStages       []*model.PipelineStage
+	rollbackStages       []*model.PipelineStage
+	stageStatusMap       map[string]model.StageStatus
 }
 
 func (p *fakePlugin) Close() error { return nil }
@@ -80,7 +82,7 @@ func (p *fakePlugin) BuildPipelineSyncStages(ctx context.Context, req *deploymen
 	}, nil
 }
 func (p *fakePlugin) DetermineStrategy(ctx context.Context, req *deployment.DetermineStrategyRequest, opts ...grpc.CallOption) (*deployment.DetermineStrategyResponse, error) {
-	return p.syncStrategy, nil
+	return p.syncStrategy, p.determineStrategyErr
 }
 func (p *fakePlugin) DetermineVersions(ctx context.Context, req *deployment.DetermineVersionsRequest, opts ...grpc.CallOption) (*deployment.DetermineVersionsResponse, error) {
 	return &deployment.DetermineVersionsResponse{
@@ -1133,6 +1135,59 @@ func TestPlanner_BuildPlan(t *testing.T) {
 			tc.expectedOutput.Stages = nil
 			out.Stages = nil
 			assert.Equal(t, tc.expectedOutput, out)
+		})
+	}
+}
+
+func TestDetermineStrategy(t *testing.T) {
+	t.Parallel()
+
+	pluginErr := errors.New("failed to determine strategy: failed to load manifests")
+	testcases := []struct {
+		name             string
+		plugins          []pluginapi.PluginClient
+		expectedStrategy model.SyncStrategy
+		expectedSummary  string
+		expectedErr      error
+	}{
+		{
+			name: "return the plugin error when no plugin determined the strategy",
+			plugins: []pluginapi.PluginClient{
+				&fakePlugin{determineStrategyErr: pluginErr},
+				&fakePlugin{syncStrategy: &deployment.DetermineStrategyResponse{Unsupported: true}},
+			},
+			expectedStrategy: model.SyncStrategy_AUTO,
+			expectedErr:      pluginErr,
+		},
+		{
+			name: "use the strategy determined by another plugin",
+			plugins: []pluginapi.PluginClient{
+				&fakePlugin{determineStrategyErr: pluginErr},
+				&fakePlugin{syncStrategy: &deployment.DetermineStrategyResponse{
+					SyncStrategy: model.SyncStrategy_PIPELINE,
+					Summary:      "determined by plugin-2",
+				}},
+			},
+			expectedStrategy: model.SyncStrategy_PIPELINE,
+			expectedSummary:  "determined by plugin-2",
+		},
+	}
+
+	spec := &config.GenericApplicationSpec{
+		Pipeline: &config.DeploymentPipeline{
+			Stages: []config.PipelineStage{
+				{
+					Name: "plugin-1-stage-1",
+				},
+			},
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			strategy, summary, err := DetermineStrategy(context.TODO(), spec, tc.plugins, &deployment.PlanPluginInput{}, &model.DeploymentTrigger{}, "123", zap.NewNop())
+			assert.Equal(t, tc.expectedErr, err)
+			assert.Equal(t, tc.expectedStrategy, strategy)
+			assert.Equal(t, tc.expectedSummary, summary)
 		})
 	}
 }

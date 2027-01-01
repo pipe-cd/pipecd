@@ -376,10 +376,12 @@ func DetermineStrategy(
 	}
 
 	// Build plan based on plugins determined strategy
+	var pluginErr error
 	for _, plg := range plugins {
 		res, err := plg.DetermineStrategy(ctx, &deployment.DetermineStrategyRequest{Input: input})
 		if err != nil {
 			logger.Warn("Unable to determine strategy using current plugin", zap.Error(err))
+			pluginErr = err
 			continue
 		}
 		// If the plugin does not support DetermineStrategy(), then ignore.
@@ -394,6 +396,10 @@ func DetermineStrategy(
 		}
 	}
 
+	// No plugin could determine the strategy, so return the reason.
+	if strategy == model.SyncStrategy_AUTO && pluginErr != nil {
+		return model.SyncStrategy_AUTO, "", pluginErr
+	}
 	return strategy, summary, nil
 }
 
