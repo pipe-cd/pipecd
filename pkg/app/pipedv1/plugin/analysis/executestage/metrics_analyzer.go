@@ -226,8 +226,8 @@ func (a *metricsAnalyzer) analyzeWithPrevious(ctx context.Context) (expected, fi
 	}
 	if !expected {
 		a.logPersister.Errorf("[%s] The difference between Current Primary and Previous one is statistically significant", a.id)
-		a.logPersister.Infof("[%s] Performed query range for current Primary: %q", a.id, &queryRange)
-		a.logPersister.Infof("[%s] Performed query range for previous Primary: %q", a.id, &prevQueryRange)
+		a.logPersister.Infof("[%s] Performed query range for current Primary: %s", a.id, &queryRange)
+		a.logPersister.Infof("[%s] Performed query range for previous Primary: %s", a.id, &prevQueryRange)
 		a.logPersister.Infof("[%s] Performed query: %q", a.id, renderedQuery)
 		a.logPersister.Infof("[%s] Current data points acquired:", a.id)
 		for i := range points {
@@ -294,7 +294,7 @@ func (a *metricsAnalyzer) analyzeWithCanaryBaseline(ctx context.Context) (bool, 
 	}
 	if !expected {
 		a.logPersister.Errorf("[%s] The difference between Canary and Baseline is statistically significant", a.id)
-		a.logPersister.Infof("[%s] Performed query range: %q", a.id, &queryRange)
+		a.logPersister.Infof("[%s] Performed query range: %s", a.id, &queryRange)
 		a.logPersister.Infof("[%s] Performed query for Canary: %q", a.id, canaryQuery)
 		a.logPersister.Infof("[%s] Performed query for Baseline: %q", a.id, baselineQuery)
 		a.logPersister.Infof("[%s] Canary data points acquired:", a.id)
@@ -359,7 +359,7 @@ func (a *metricsAnalyzer) analyzeWithCanaryPrimary(ctx context.Context) (bool, e
 	}
 	if !expected {
 		a.logPersister.Errorf("[%s] The difference between Canary and Primary is statistically significant", a.id)
-		a.logPersister.Infof("[%s] Performed query range: %q", a.id, &queryRange)
+		a.logPersister.Infof("[%s] Performed query range: %s", a.id, &queryRange)
 		a.logPersister.Infof("[%s] Performed query for Canary: %q", a.id, canaryQuery)
 		a.logPersister.Infof("[%s] Performed query for Primary: %q", a.id, primaryQuery)
 		a.logPersister.Infof("[%s] Canary data points acquired:", a.id)

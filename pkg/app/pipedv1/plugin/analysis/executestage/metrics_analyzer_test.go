@@ -17,9 +17,11 @@ package executestage
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/analysis/analysisprovider/metrics"
@@ -136,6 +138,65 @@ func Test_metricsAnalyzer_analyzeWithThreshold(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// recordingLogPersister keeps the Infof lines, so a test can check what the
+// stage log shows.
+type recordingLogPersister struct {
+	fakeLogPersister
+	infos []string
+}
+
+func (l *recordingLogPersister) Infof(format string, a ...any) {
+	l.infos = append(l.infos, fmt.Sprintf(format, a...))
+}
+
+// variantMetricsProvider returns the points given for each rendered query.
+type variantMetricsProvider struct {
+	points map[string][]metrics.DataPoint
+}
+
+func (f *variantMetricsProvider) Type() string { return "" }
+func (f *variantMetricsProvider) QueryPoints(_ context.Context, query string, _ metrics.QueryRange) ([]metrics.DataPoint, error) {
+	return f.points[query], nil
+}
+
+func Test_metricsAnalyzer_logsReadableQueryRange(t *testing.T) {
+	t.Parallel()
+
+	const queryRange = `from: "\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC", to: "\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC"`
+
+	lp := &recordingLogPersister{}
+	a := &metricsAnalyzer{
+		id: "id",
+		cfg: config.AnalysisMetrics{
+			Provider:  "provider",
+			Query:     "{{ .Variant.Name }}",
+			Deviation: config.AnalysisDeviationEither,
+		},
+		provider: &variantMetricsProvider{points: map[string][]metrics.DataPoint{
+			"canary":  {{Value: 10}, {Value: 11}, {Value: 12}, {Value: 13}, {Value: 14}},
+			"primary": {{Value: 1}, {Value: 2}, {Value: 3}, {Value: 4}, {Value: 5}},
+		}},
+		logger:       zap.NewNop(),
+		logPersister: lp,
+	}
+
+	expected, err := a.analyzeWithCanaryPrimary(context.Background())
+	require.NoError(t, err)
+	require.False(t, expected)
+
+	var runQuery, performedRange string
+	for _, line := range lp.infos {
+		switch {
+		case strings.HasPrefix(line, `[id] Run query: "canary"`):
+			runQuery = line
+		case strings.HasPrefix(line, "[id] Performed query range: "):
+			performedRange = line
+		}
+	}
+	assert.Regexp(t, `^\[id\] Run query: "canary", in range: `+queryRange+`$`, runQuery)
+	assert.Regexp(t, `^\[id\] Performed query range: `+queryRange+`$`, performedRange)
 }
 
 func Test_metricsAnalyzer_compare(t *testing.T) {

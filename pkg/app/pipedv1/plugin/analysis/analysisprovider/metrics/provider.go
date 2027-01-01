@@ -53,7 +53,7 @@ type QueryRange struct {
 	To time.Time
 }
 
-func (q *QueryRange) String() string {
+func (q QueryRange) String() string {
 	// Timestamps are shown in UTC.
 	return fmt.Sprintf("from: %q, to: %q", q.From.UTC().Format(timeFormat), q.To.UTC().Format(timeFormat))
 }
