@@ -17,6 +17,7 @@ package provider
 import (
 	"os"
 	"path"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,10 +29,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 )
 
-func setupEnvTest(t *testing.T) *rest.Config {
+func setupEnvTest(t *testing.T, crdPaths ...string) *rest.Config {
 	t.Helper()
 
-	tEnv := new(envtest.Environment)
+	tEnv := &envtest.Environment{CRDDirectoryPaths: crdPaths}
 	kubeCfg, err := tEnv.Start()
 	require.NoError(t, err)
 	t.Cleanup(func() { tEnv.Stop() })
@@ -367,4 +368,53 @@ spec:
 			assert.ElementsMatch(t, tt.want, keys)
 		})
 	}
+}
+
+func TestKubectl_GetAndDelete_kindInAnotherGroup(t *testing.T) {
+	t.Parallel()
+
+	restConfig := setupEnvTest(t, filepath.Join("testdata", "knative-service-crd.yaml"))
+	kubeconfig, err := kubeconfigFromRestConfig(restConfig)
+	require.NoError(t, err)
+
+	kubeconfigPath := path.Join(t.TempDir(), "kubeconfig")
+	err = os.WriteFile(kubeconfigPath, []byte(kubeconfig), 0755)
+	require.NoError(t, err)
+
+	kubectl := NewKubectl(path.Join(os.Getenv("KUBEBUILDER_ASSETS"), "kubectl"))
+
+	// Knative creates a core Service with the name of its own Service.
+	manifests := mustParseManifests(t, `
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: hello
+  namespace: default
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello
+  namespace: default
+spec:
+  ports:
+    - port: 80
+`)
+	for _, m := range manifests {
+		err := kubectl.Apply(t.Context(), kubeconfigPath, "", m)
+		require.NoError(t, err)
+	}
+	knativeService, coreService := manifests[0].Key(), manifests[1].Key()
+
+	got, err := kubectl.Get(t.Context(), kubeconfigPath, "default", knativeService)
+	require.NoError(t, err)
+	assert.Equal(t, knativeService, got.Key())
+
+	err = kubectl.Delete(t.Context(), kubeconfigPath, "default", knativeService)
+	require.NoError(t, err)
+
+	_, err = kubectl.Get(t.Context(), kubeconfigPath, "default", knativeService)
+	assert.ErrorIs(t, err, ErrNotFound)
+	_, err = kubectl.Get(t.Context(), kubeconfigPath, "default", coreService)
+	assert.NoError(t, err)
 }
