@@ -45,6 +45,17 @@ func TestRegistry_Kubectl(t *testing.T) {
 	assert.Equal(t, strings.TrimSpace(expected), strings.TrimSpace(string(out)))
 }
 
+func TestRegistry_Kubectl_VersionNotFound(t *testing.T) {
+	t.Parallel()
+
+	c := toolregistrytest.NewTestToolRegistry(t)
+
+	r := NewRegistry(c)
+
+	_, err := r.Kubectl(context.Background(), "0.0.0")
+	require.Error(t, err)
+}
+
 func TestRegistry_Kustomize(t *testing.T) {
 	t.Parallel()
 
