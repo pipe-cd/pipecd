@@ -139,11 +139,12 @@ func (r *Reporter) scanAppConfigs(ctx context.Context) error {
 	headCommits := make(map[string]string, len(r.gitRepos))
 	for repoID, repo := range r.gitRepos {
 		if err := repo.Pull(ctx, repo.GetClonedBranch()); err != nil {
+			// Scan the commit that was pulled last, so that a repository that can't be
+			// reached doesn't stop the others, and its unregistered apps are still reported.
 			r.logger.Error("failed to update repo to latest",
 				zap.String("repo-id", repoID),
 				zap.Error(err),
 			)
-			return err
 		}
 		headCommit, err := repo.GetLatestCommit(ctx)
 		if err != nil {
