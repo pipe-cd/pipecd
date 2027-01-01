@@ -18,12 +18,14 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
@@ -273,6 +275,130 @@ func TestPlugin_executeK8sSyncStage_withPrune(t *testing.T) {
 		require.Error(t, err)
 		require.Truef(t, apierrors.IsNotFound(err), "expected error to be NotFound, but got %v", err)
 	})
+}
+
+func TestPlugin_executeK8sSyncStage_withPrune_failedToDelete(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	// initialize tool registry
+	testRegistry := toolregistrytest.NewTestToolRegistry(t)
+
+	// initialize deploy target config and dynamic client for assertions with envtest
+	dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+	deployTargets := []*sdk.DeployTarget[kubeConfigPkg.KubernetesDeployTargetConfig]{
+		{
+			Name:   "default",
+			Config: *dtConfig,
+		},
+	}
+
+	running := filepath.Join("./", "testdata", "prune_failed_to_delete", "running")
+	runningCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(running, "app.pipecd.yaml"), "kubernetes")
+
+	runningInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:               "K8S_SYNC",
+			StageConfig:             []byte(``),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{},
+			TargetDeploymentSource: sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+				ApplicationDirectory:      running,
+				CommitHash:                "0123456789",
+				ApplicationConfig:         runningCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			Deployment: sdk.Deployment{
+				PipedID:       "piped-id",
+				ApplicationID: "app-id",
+			},
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "app-id", "stage-id", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+
+	plugin := &Plugin{}
+	status := plugin.executeK8sSyncStage(ctx, runningInput, deployTargets)
+	require.Equal(t, sdk.StageStatusSuccess, status)
+
+	// Deny the deletion of Services, so the prune of the Service fails.
+	policy := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "admissionregistration.k8s.io/v1",
+		"kind":       "ValidatingAdmissionPolicy",
+		"metadata":   map[string]any{"name": "deny-service-deletion"},
+		"spec": map[string]any{
+			"matchConstraints": map[string]any{
+				"resourceRules": []any{
+					map[string]any{
+						"apiGroups":   []any{""},
+						"apiVersions": []any{"v1"},
+						"operations":  []any{"DELETE"},
+						"resources":   []any{"services"},
+					},
+				},
+			},
+			"validations": []any{
+				map[string]any{"expression": "false"},
+			},
+		},
+	}}
+	_, err := dynamicClient.Resource(schema.GroupVersionResource{Group: "admissionregistration.k8s.io", Version: "v1", Resource: "validatingadmissionpolicies"}).Create(ctx, policy, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	binding := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "admissionregistration.k8s.io/v1",
+		"kind":       "ValidatingAdmissionPolicyBinding",
+		"metadata":   map[string]any{"name": "deny-service-deletion"},
+		"spec": map[string]any{
+			"policyName":        "deny-service-deletion",
+			"validationActions": []any{"Deny"},
+		},
+	}}
+	_, err = dynamicClient.Resource(schema.GroupVersionResource{Group: "admissionregistration.k8s.io", Version: "v1", Resource: "validatingadmissionpolicybindings"}).Create(ctx, binding, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	services := dynamicClient.Resource(schema.GroupVersionResource{Group: "", Version: "v1", Resource: "services"}).Namespace("default")
+	require.Eventually(t, func() bool {
+		err := services.Delete(ctx, "simple", metav1.DeleteOptions{DryRun: []string{metav1.DryRunAll}})
+		return apierrors.IsInvalid(err)
+	}, 10*time.Second, 100*time.Millisecond)
+
+	target := filepath.Join("./", "testdata", "prune", "target")
+	targetCfg := sdk.LoadApplicationConfigForTest[kubeConfigPkg.KubernetesApplicationSpec](t, filepath.Join(target, "app.pipecd.yaml"), "kubernetes")
+
+	targetInput := &sdk.ExecuteStageInput[kubeConfigPkg.KubernetesApplicationSpec]{
+		Request: sdk.ExecuteStageRequest[kubeConfigPkg.KubernetesApplicationSpec]{
+			StageName:   "K8S_SYNC",
+			StageConfig: []byte(``),
+			RunningDeploymentSource: sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+				ApplicationDirectory:      running,
+				CommitHash:                "0123456789",
+				ApplicationConfig:         runningCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			TargetDeploymentSource: sdk.DeploymentSource[kubeConfigPkg.KubernetesApplicationSpec]{
+				ApplicationDirectory:      target,
+				CommitHash:                "0012345678",
+				ApplicationConfig:         targetCfg,
+				ApplicationConfigFilename: "app.pipecd.yaml",
+			},
+			Deployment: sdk.Deployment{
+				PipedID:       "piped-id",
+				ApplicationID: "app-id",
+			},
+		},
+		Client: sdk.NewClient(nil, "kubernetes", "app-id", "stage-id", logpersistertest.NewTestLogPersister(t), testRegistry),
+		Logger: zaptest.NewLogger(t),
+	}
+
+	status = plugin.executeK8sSyncStage(ctx, targetInput, deployTargets)
+	assert.Equal(t, sdk.StageStatusFailure, status)
+
+	// The Service is kept, and the ConfigMap is still deleted.
+	_, err = services.Get(ctx, "simple", metav1.GetOptions{})
+	require.NoError(t, err)
+	_, err = dynamicClient.Resource(schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}).Namespace("default").Get(ctx, "simple", metav1.GetOptions{})
+	assert.True(t, apierrors.IsNotFound(err), "expected the ConfigMap to be deleted, got %v", err)
 }
 
 func TestPlugin_executeK8sSyncStage_withPrune_changesNamespace(t *testing.T) {
