@@ -16,6 +16,8 @@ package grpcapi
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -1910,7 +1912,7 @@ func (a *WebAPI) ListEvents(ctx context.Context, req *webservice.ListEventsReque
 	}
 	// Repeat the query until the number of filtered events reaches the page size,
 	// or until it finishes scanning to page_min_updated_at.
-	for len(filtered) < pageSize {
+	for len(filtered) < pageSize && cursor != "" {
 		options.Cursor = cursor
 		events, cursor, err = a.eventStore.List(ctx, options)
 		if err != nil {
@@ -1920,21 +1922,50 @@ func (a *WebAPI) ListEvents(ctx context.Context, req *webservice.ListEventsReque
 		if len(events) == 0 {
 			break
 		}
-		for _, e := range events {
-			if e.ContainLabels(labels) {
-				filtered = append(filtered, e)
+		for i, e := range events {
+			if !e.ContainLabels(labels) {
+				continue
 			}
+			filtered = append(filtered, e)
+			if len(filtered) == pageSize {
+				if i < len(events)-1 {
+					cursor, err = encodeEventCursor(e)
+					if err != nil {
+						a.logger.Error("failed to encode event pagination cursor", zap.Error(err))
+						return nil, status.Error(codes.Internal, "failed to encode pagination cursor")
+					}
+				}
+				return &webservice.ListEventsResponse{
+					Events: filtered,
+					Cursor: cursor,
+				}, nil
+			}
+		}
+		if len(events) < pageSize {
+			break
 		}
 		// We've already specified UpdatedAt >= req.PageMinUpdatedAt, so we need to check just equality.
 		if events[len(events)-1].UpdatedAt == req.PageMinUpdatedAt {
 			break
 		}
 	}
-	// TODO: Think about possibility that the response of ListEvents exceeds the page size
 	return &webservice.ListEventsResponse{
 		Events: filtered,
 		Cursor: cursor,
 	}, nil
+}
+
+// encodeEventCursor encodes the base64-JSON cursor format produced by the
+// Firestore and MySQL iterators for ListEvents ordering (UpdatedAt DESC, Id ASC).
+func encodeEventCursor(e *model.Event) (string, error) {
+	b, err := json.Marshal(map[string]any{
+		"UpdatedAt": e.UpdatedAt,
+		"Id":        e.Id,
+	})
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
 }
 
 func (a *WebAPI) ListReleasedVersions(ctx context.Context, req *webservice.ListReleasedVersionsRequest) (*webservice.ListReleasedVersionsResponse, error) {

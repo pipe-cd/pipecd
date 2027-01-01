@@ -16,7 +16,11 @@ package grpcapi
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -89,6 +93,344 @@ func TestListEventsWithoutOptions(t *testing.T) {
 			assert.Equal(t, "next", response.Cursor)
 		})
 	}
+}
+
+type pagedEventStore struct {
+	events       []*model.Event
+	pageCursors  []string
+	pages        [][]*model.Event
+	calls        int
+	maxCalls     int
+	usePageSlice bool
+}
+
+func (s *pagedEventStore) List(_ context.Context, opts datastore.ListOptions) ([]*model.Event, string, error) {
+	s.calls++
+	if s.maxCalls > 0 && s.calls > s.maxCalls {
+		return nil, "", fmt.Errorf("exceeded max store calls (%d)", s.maxCalls)
+	}
+	if s.usePageSlice {
+		idx := s.calls - 1
+		if idx >= len(s.pages) {
+			return nil, "", nil
+		}
+		var cursor string
+		if idx < len(s.pageCursors) {
+			cursor = s.pageCursors[idx]
+		}
+		return s.pages[idx], cursor, nil
+	}
+
+	var minUpdatedAt int64
+	for _, f := range opts.Filters {
+		if f.Field == "UpdatedAt" && f.Operator == datastore.OperatorGreaterThanOrEqual {
+			minUpdatedAt = f.Value.(int64)
+		}
+	}
+
+	// Match WebAPI.ListEvents ordering: UpdatedAt DESC, Id ASC.
+	sorted := make([]*model.Event, len(s.events))
+	copy(sorted, s.events)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].UpdatedAt != sorted[j].UpdatedAt {
+			return sorted[i].UpdatedAt > sorted[j].UpdatedAt
+		}
+		return sorted[i].Id < sorted[j].Id
+	})
+
+	var hasCursor bool
+	var curUpdatedAt int64
+	var curID string
+	if opts.Cursor != "" {
+		raw, err := base64.StdEncoding.DecodeString(opts.Cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, "", err
+		}
+		ts, ok := obj["UpdatedAt"].(float64)
+		if !ok {
+			return nil, "", errors.New("missing UpdatedAt in cursor")
+		}
+		id, ok := obj["Id"].(string)
+		if !ok {
+			return nil, "", errors.New("missing Id in cursor")
+		}
+		hasCursor = true
+		curUpdatedAt = int64(ts)
+		curID = id
+	}
+
+	var out []*model.Event
+	for _, e := range sorted {
+		if e.UpdatedAt < minUpdatedAt {
+			continue
+		}
+		if hasCursor {
+			if e.UpdatedAt > curUpdatedAt {
+				continue
+			}
+			if e.UpdatedAt == curUpdatedAt && e.Id <= curID {
+				continue
+			}
+		}
+		out = append(out, e)
+		if opts.Limit > 0 && len(out) == opts.Limit {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil, "", nil
+	}
+	last := out[len(out)-1]
+	b, err := json.Marshal(map[string]any{
+		"UpdatedAt": last.UpdatedAt,
+		"Id":        last.Id,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return out, base64.StdEncoding.EncodeToString(b), nil
+}
+
+func testEvent(id string, updatedAt int64, match bool) *model.Event {
+	env := "dev"
+	if match {
+		env = "prod"
+	}
+	return &model.Event{
+		Id:        id,
+		ProjectId: "project-1",
+		UpdatedAt: updatedAt,
+		Labels:    map[string]string{"env": env},
+	}
+}
+
+func eventIDs(events []*model.Event) []string {
+	ids := make([]string, len(events))
+	for i, e := range events {
+		ids[i] = e.Id
+	}
+	return ids
+}
+
+func callListEvents(t *testing.T, store webAPIEventStore, req *webservice.ListEventsRequest) (*webservice.ListEventsResponse, error) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	verifier := jwttest.NewMockVerifier(ctrl)
+	verifier.EXPECT().Verify("test-token").Return(&jwt.Claims{
+		Role: model.Role{
+			ProjectId:        "project-1",
+			ProjectRbacRoles: []string{model.BuiltinRBACRoleAdmin.String()},
+		},
+	}, nil)
+
+	api := &WebAPI{
+		eventStore: store,
+		logger:     zap.NewNop(),
+	}
+	authorizer := webservice.NewRBACAuthorizer(t.Context(), nil, map[string]config.ControlPlaneProject{
+		"project-1": {},
+	}, zap.NewNop())
+	interceptor := rpcauth.JWTUnaryServerInterceptor(verifier, authorizer, zap.NewNop())
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("cookie", "token=test-token"))
+	result, err := interceptor(ctx, req, &grpc.UnaryServerInfo{
+		FullMethod: "/grpc.service.webservice.WebService/ListEvents",
+	}, func(ctx context.Context, req any) (any, error) {
+		return api.ListEvents(ctx, req.(*webservice.ListEventsRequest))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result.(*webservice.ListEventsResponse), nil
+}
+
+func decodeEventCursorForTest(t *testing.T, cursor string) (int64, string) {
+	t.Helper()
+	raw, err := base64.StdEncoding.DecodeString(cursor)
+	require.NoError(t, err)
+	var obj map[string]any
+	require.NoError(t, json.Unmarshal(raw, &obj))
+	ts, ok := obj["UpdatedAt"].(float64)
+	require.True(t, ok, "cursor missing UpdatedAt: %v", obj)
+	id, ok := obj["Id"].(string)
+	require.True(t, ok, "cursor missing Id: %v", obj)
+	return int64(ts), id
+}
+
+func TestWebAPI_ListEventsWithLabels(t *testing.T) {
+	t.Parallel()
+
+	reqWithLabels := func(pageSize int32, cursor string) *webservice.ListEventsRequest {
+		return &webservice.ListEventsRequest{
+			Options: &webservice.ListEventsRequest_Options{
+				Labels: map[string]string{"env": "prod"},
+			},
+			PageSize:         pageSize,
+			Cursor:           cursor,
+			PageMinUpdatedAt: 100,
+		}
+	}
+
+	t.Run("dense matches fit on first page without extra query", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			events: []*model.Event{
+				testEvent("e1", 300, true),
+				testEvent("e2", 290, true),
+				testEvent("e3", 280, true),
+			},
+		}
+		resp, err := callListEvents(t, store, reqWithLabels(2, ""))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"e1", "e2"}, eventIDs(resp.Events))
+		assert.Equal(t, 1, store.calls)
+		ts, id := decodeEventCursorForTest(t, resp.Cursor)
+		assert.Equal(t, int64(290), ts)
+		assert.Equal(t, "e2", id)
+	})
+
+	t.Run("mid-page overflow caps page size and continues without duplicates or drops", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			events: []*model.Event{
+				testEvent("e1", 500, true),
+				testEvent("e2", 490, false),
+				testEvent("e3", 480, false),
+				testEvent("e4", 470, true),
+				testEvent("e5", 460, true),
+				testEvent("e6", 450, true),
+				testEvent("e7", 440, true),
+			},
+		}
+		var got []string
+		cursor := ""
+		for range 5 {
+			resp, err := callListEvents(t, store, reqWithLabels(3, cursor))
+			require.NoError(t, err)
+			assert.LessOrEqual(t, len(resp.Events), 3)
+			if len(resp.Events) == 0 {
+				break
+			}
+			got = append(got, eventIDs(resp.Events)...)
+			if len(resp.Events) < 3 || resp.Cursor == "" {
+				break
+			}
+			cursor = resp.Cursor
+		}
+		assert.Equal(t, []string{"e1", "e4", "e5", "e6", "e7"}, got)
+	})
+
+	t.Run("exact page limit at end of follow-up page keeps datastore cursor", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			usePageSlice: true,
+			pages: [][]*model.Event{
+				{testEvent("e1", 500, true), testEvent("e2", 490, false)},
+				{testEvent("e3", 480, false), testEvent("e4", 470, true)},
+			},
+			pageCursors: []string{"c1", "c2"},
+		}
+		resp, err := callListEvents(t, store, reqWithLabels(2, ""))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"e1", "e4"}, eventIDs(resp.Events))
+		assert.Equal(t, "c2", resp.Cursor)
+		assert.Equal(t, 2, store.calls)
+	})
+
+	t.Run("mid-page overflow with trailing non-match points cursor at last returned event", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			usePageSlice: true,
+			pages: [][]*model.Event{
+				{testEvent("e1", 500, true), testEvent("e2", 490, false), testEvent("e3", 480, false)},
+				{testEvent("e4", 470, true), testEvent("e5", 460, true), testEvent("e6", 450, false)},
+			},
+			pageCursors: []string{"c1", "c2"},
+		}
+		resp, err := callListEvents(t, store, reqWithLabels(3, ""))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"e1", "e4", "e5"}, eventIDs(resp.Events))
+		ts, id := decodeEventCursorForTest(t, resp.Cursor)
+		assert.Equal(t, int64(460), ts)
+		assert.Equal(t, "e5", id)
+	})
+
+	t.Run("sparse matches across multiple pages return full page", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			events: []*model.Event{
+				testEvent("e1", 600, true),
+				testEvent("e2", 590, false),
+				testEvent("e3", 580, false),
+				testEvent("e4", 570, false),
+				testEvent("e5", 560, false),
+				testEvent("e6", 550, true),
+			},
+		}
+		resp, err := callListEvents(t, store, reqWithLabels(2, ""))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"e1", "e6"}, eventIDs(resp.Events))
+		assert.Equal(t, 3, store.calls)
+	})
+
+	t.Run("zero matches stop when datastore returns a short page", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			events: []*model.Event{
+				testEvent("e1", 500, false),
+				testEvent("e2", 490, false),
+				testEvent("e3", 480, false),
+			},
+		}
+		resp, err := callListEvents(t, store, reqWithLabels(2, ""))
+		require.NoError(t, err)
+		assert.NotNil(t, resp.Events)
+		assert.Empty(t, resp.Events)
+		assert.Equal(t, 2, store.calls)
+	})
+
+	t.Run("stops when datastore returns empty cursor on full page", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			usePageSlice: true,
+			maxCalls:     3,
+			pages: [][]*model.Event{
+				{testEvent("e1", 500, false), testEvent("e2", 490, false)},
+				{testEvent("e3", 480, false), testEvent("e4", 470, false)},
+			},
+			pageCursors: []string{"", "c2"},
+		}
+		resp, err := callListEvents(t, store, reqWithLabels(2, ""))
+		require.NoError(t, err)
+		assert.Empty(t, resp.Events)
+		assert.Equal(t, "", resp.Cursor)
+		assert.Equal(t, 1, store.calls)
+	})
+
+	t.Run("mid-page limit at page_min_updated_at tie preserves remaining tied events", func(t *testing.T) {
+		t.Parallel()
+		store := &pagedEventStore{
+			events: []*model.Event{
+				testEvent("e1", 200, true),
+				testEvent("e2", 150, false),
+				testEvent("e3", 100, true),
+				testEvent("e4", 100, true),
+			},
+		}
+		first, err := callListEvents(t, store, reqWithLabels(2, ""))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"e1", "e3"}, eventIDs(first.Events))
+		ts, id := decodeEventCursorForTest(t, first.Cursor)
+		assert.Equal(t, int64(100), ts)
+		assert.Equal(t, "e3", id)
+
+		second, err := callListEvents(t, store, reqWithLabels(2, first.Cursor))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"e4"}, eventIDs(second.Events))
+	})
 }
 
 func TestValidateAppBelongsToProject(t *testing.T) {
