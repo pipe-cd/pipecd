@@ -31,7 +31,7 @@ export const useInsightDeploymentChangeFailureRate24h = (
       });
 
       if (data.type == InsightResultType.MATRIX) {
-        return data.matrixList[0].dataPointsList;
+        return data.matrixList[0]?.dataPointsList ?? [];
       } else {
         return [];
       }
