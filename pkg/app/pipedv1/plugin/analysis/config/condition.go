@@ -82,8 +82,11 @@ func (m *AnalysisMetrics) Validate() error {
 	if m.Query == "" {
 		return fmt.Errorf("missing \"query\" field")
 	}
-	if m.Interval == 0 {
+	if m.Interval <= 0 {
 		return fmt.Errorf("missing \"interval\" field")
+	}
+	if m.FailureLimit < 0 {
+		return fmt.Errorf("\"failureLimit\" must not be negative")
 	}
 	if m.Deviation != AnalysisDeviationEither && m.Deviation != AnalysisDeviationHigh && m.Deviation != AnalysisDeviationLow {
 		return fmt.Errorf("\"deviation\" have to be one of %s, %s or %s", AnalysisDeviationEither, AnalysisDeviationHigh, AnalysisDeviationLow)
