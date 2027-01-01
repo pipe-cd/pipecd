@@ -177,6 +177,20 @@ func generateVariantWorkloadManifests(workloads, configmaps, secrets []provider.
 					s.SecretName = makeSuffixedName(s.SecretName, nameSuffix)
 				}
 			}
+			if p := pod.Spec.Volumes[i].Projected; p != nil {
+				for _, src := range p.Sources {
+					if cm := src.ConfigMap; cm != nil {
+						if _, ok := cmNames[cm.Name]; ok {
+							cm.Name = makeSuffixedName(cm.Name, nameSuffix)
+						}
+					}
+					if s := src.Secret; s != nil {
+						if _, ok := secretNames[s.Name]; ok {
+							s.Name = makeSuffixedName(s.Name, nameSuffix)
+						}
+					}
+				}
+			}
 		}
 
 		// Update ENV references in containers.
