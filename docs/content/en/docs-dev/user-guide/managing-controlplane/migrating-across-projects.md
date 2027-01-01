@@ -46,8 +46,6 @@ NOTE:
 
 ## Migration Workflow Overview
 
-<!-- TODO: Add architecture diagram showing source/target control plane relationship and data flow -->
-
 The migration process consists of three main phases:
 
 1. **Backup**: Export data from source control plane/project to a local JSON file
@@ -68,6 +66,8 @@ NOTE:
 
 ### Phase 1: Preparation
 
+![Phase 1: Preparation — stopping source piped agents and creating API keys](/images/migration-phase1-preparation.jpg)
+
 #### 1.1 Create API keys with appropriate permissions
 
 <!-- TODO: Add screenshot showing where to create API keys in the web UI -->
@@ -87,6 +87,8 @@ Create API keys in both control planes via the web UI:
 Before migration, stop your piped (from the source control plane/project) and save copies of your current piped configuration files. You'll need to update these with new IDs and keys after the piped restore phase.
 
 ### Phase 2: Backup Source Data
+
+![Phase 2: Backup Source Data — exporting pipeds and applications to backup.json](/images/migration-phase2-backup.jpg)
 
 #### 2.1 Run backup command
 
@@ -129,6 +131,8 @@ Expected output:
 ```
 
 ### Phase 3: Restore Pipeds
+
+![Phase 3: Restore Pipeds — registering pipeds and updating piped-config.yaml](/images/migration-phase3-restore-pipeds.jpg)
 
 #### 3.1 Register pipeds on target control plane
 
@@ -202,6 +206,8 @@ After updating configurations, restart each piped agent and check it availabilit
 **Important**: Do not proceed to application restore until all pipeds are online and have completed their initial repository sync. This ensures Git repositories are registered before applications are created.
 
 ### Phase 4: Restore Applications
+
+![Phase 4: Restore Applications — restoring applications and verifying in Web UI or pipectl](/images/migration-phase4-restore-applications.jpg)
 
 #### 4.1 Wait for repository synchronization
 
@@ -299,6 +305,8 @@ Applications transition from "managed by source control plane" to "managed by ta
 - Application appears as "new" with no previous deployment records
 
 ## Validation and Testing (optional)
+
+![Phase 5: Validation and Testing — verifying pipeds, application counts, and QuickSync status](/images/migration-phase5-validation.png)
 
 After completing the migration, perform these validation steps:
 
