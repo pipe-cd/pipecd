@@ -122,8 +122,12 @@ func DiffStructureds(x, y any, opts ...Option) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	yaml.Unmarshal(ymlX, &mapX)
-	yaml.Unmarshal(ymlY, &mapY)
+	if err := yaml.Unmarshal(ymlX, &mapX); err != nil {
+		return nil, err
+	}
+	if err := yaml.Unmarshal(ymlY, &mapY); err != nil {
+		return nil, err
+	}
 
 	var (
 		path = []PathStep{}
