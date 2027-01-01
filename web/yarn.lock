@@ -1556,10 +1556,10 @@
   resolved "https://registry.yarnpkg.com/@popperjs/core/-/core-2.11.8.tgz#6b79032e760a0899cd4204710beede972a3a185f"
   integrity sha512-P1st0aksCrn9sGZhp8GMYwBnQsbvAWsZAX44oXNNvLHGqAOcoVxmjZiohstwQ7SqKnbR47akdNi+uleWD8+g6A==
 
-"@primer/octicons-react@^19.43.0":
-  version "19.43.0"
-  resolved "https://registry.yarnpkg.com/@primer/octicons-react/-/octicons-react-19.43.0.tgz#b7b7f96cadf13d2148abe2e0bde3653948ab4a0d"
-  integrity sha512-mzT4wWv69iNIyQ7ldoZlVW0SW8HwjsmghZQIhYR9Wt8u5R+35/f+Z276h8yfSL4AmWca6/zuzM+1wrcTEtW7OQ==
+"@primer/octicons-react@^19.43.1":
+  version "19.44.0"
+  resolved "https://registry.yarnpkg.com/@primer/octicons-react/-/octicons-react-19.44.0.tgz#44b4778cb5479c5e5eabe5cc4061784b32927294"
+  integrity sha512-f0GtRkNOD7y1ZG0jpcQvIIAMkhcIMzyKsgy88pPYTq3TBP6R0tdzURYUyzX0WO5XMPjU5Tvbwpinoji4IVcJng==
 
 "@sinclair/typebox@^0.25.16":
   version "0.25.24"
