@@ -208,6 +208,35 @@ func TestApplicationConfig_migrateApplicationConfig(t *testing.T) {
 			},
 		},
 		{
+			name: "ecs application migration keeps runStandaloneTask false",
+			inputConfig: map[string]any{
+				"kind":       "ECSApp",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "ecs-app",
+					"input": map[string]any{
+						"taskDefinitionFile": "taskdef.yaml",
+						"runStandaloneTask":  false,
+					},
+				},
+			},
+			expected: map[string]any{
+				"kind":       "Application",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "ecs-app",
+					"plugins": map[string]any{
+						"ecs": map[string]any{
+							"input": map[string]any{
+								"taskDefinitionFile": "taskdef.yaml",
+								"runStandaloneTask":  false,
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "lambda application migration",
 			inputConfig: map[string]any{
 				"kind":       "LambdaApp",
