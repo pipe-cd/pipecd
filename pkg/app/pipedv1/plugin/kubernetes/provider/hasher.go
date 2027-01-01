@@ -32,6 +32,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 
 	v1 "k8s.io/api/core/v1"
 )
@@ -137,21 +138,31 @@ func encodeConfigMap(cm *v1.ConfigMap) (string, error) {
 // Borrowed from https://github.com/kubernetes/kubernetes/blob/
 // ea0764452222146c47ec826977f49d7001b0ea8c/staging/src/k8s.io/kubectl/pkg/util/hash/hash.go
 // encodeSecret encodes a Secret.
-// Data, Kind, Name, and Type are taken into account.
+// Data, StringData, Kind, Name, and Type are taken into account.
+// StringData entries are merged into Data (overriding matching keys) to match
+// Kubernetes API server semantics and keep hashes identical to base64-encoded Data.
 func encodeSecret(sec *v1.Secret) (string, error) {
+	data := sec.Data
+	if len(sec.StringData) > 0 {
+		data = make(map[string][]byte, len(sec.Data)+len(sec.StringData))
+		maps.Copy(data, sec.Data)
+		for k, v := range sec.StringData {
+			data[k] = []byte(v)
+		}
+	}
 	m := map[string]any{
 		"kind": "Secret",
 		"type": sec.Type,
 		"name": sec.Name,
-		"data": sec.Data,
+		"data": data,
 	}
 	if sec.Immutable != nil {
 		m["immutable"] = *sec.Immutable
 	}
 	// json.Marshal sorts the keys in a stable order in the encoding
-	data, err := json.Marshal(m)
+	encoded, err := json.Marshal(m)
 	if err != nil {
 		return "", err
 	}
-	return string(data), nil
+	return string(encoded), nil
 }

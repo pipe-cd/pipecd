@@ -104,6 +104,34 @@ data:
 			expected: "dgcb6h9tmk",
 		},
 		{
+			name: "secret: stringData matches equivalent base64 data",
+			manifests: `
+apiVersion: v1
+kind: Secret
+type: my-type
+stringData:
+  two: "2"
+  one: ""
+  three: "3"
+`,
+			expected: "dgcb6h9tmk",
+		},
+		{
+			name: "secret: stringData overrides matching data key",
+			manifests: `
+apiVersion: v1
+kind: Secret
+type: my-type
+data:
+  two: Mg==
+  one: ""
+  three: b2xk
+stringData:
+  three: "3"
+`,
+			expected: "dgcb6h9tmk",
+		},
+		{
 			name: "multiple configs",
 			manifests: `
 apiVersion: v1
