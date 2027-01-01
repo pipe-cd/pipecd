@@ -240,6 +240,115 @@ spec:
 	}
 }
 
+func TestDiffList_NullCreationTimestamp(t *testing.T) {
+	t.Parallel()
+
+	testcases := []struct {
+		name      string
+		live      string
+		git       string
+		noChanges bool
+	}{
+		{
+			name: "custom resource matches Git",
+			live: `apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  creationTimestamp: "2026-01-02T03:04:05Z"
+  name: db
+  namespace: shop
+spec:
+  encryptedData:
+    password: AgBy3i4OJSWK
+  template:
+    metadata:
+      creationTimestamp: null
+      name: db
+      namespace: shop
+`,
+			git: `apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  creationTimestamp: null
+  name: db
+  namespace: shop
+spec:
+  encryptedData:
+    password: AgBy3i4OJSWK
+  template:
+    metadata:
+      creationTimestamp: null
+      name: db
+      namespace: shop
+`,
+			noChanges: true,
+		},
+		{
+			name: "custom resource has another value",
+			live: `apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  creationTimestamp: "2026-01-02T03:04:05Z"
+  name: db
+  namespace: shop
+spec:
+  encryptedData:
+    password: AgBy3i4OJSWK
+`,
+			git: `apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  creationTimestamp: null
+  name: db
+  namespace: shop
+spec:
+  encryptedData:
+    password: AgCq7WfPzX1u
+`,
+			noChanges: false,
+		},
+		{
+			name: "built-in resource matches Git",
+			live: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  creationTimestamp: "2026-01-02T03:04:05Z"
+  name: db
+data:
+  host: db.shop
+`,
+			git: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  creationTimestamp: null
+  name: db
+data:
+  host: db.shop
+`,
+			noChanges: true,
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			live, err := ParseManifests(tc.live)
+			require.NoError(t, err)
+			git, err := ParseManifests(tc.git)
+			require.NoError(t, err)
+
+			// The same options as in the drift detection.
+			before := git[0].DeepCopy()
+			result, err := DiffList(live, git, zap.NewNop(), diff.WithEquateEmpty(), diff.WithIgnoreAddingMapKeys(), diff.WithCompareNumberAndNumericString())
+			require.NoError(t, err)
+			assert.Equal(t, tc.noChanges, result.NoChanges())
+
+			assert.NotContains(t, result.Render(DiffRenderOptions{}), "creationTimestamp")
+			assert.Equal(t, before, git[0], "the given manifest must not be modified")
+		})
+	}
+}
+
 func TestDiffList(t *testing.T) {
 	t.Parallel()
 

@@ -35,6 +35,9 @@ const (
 )
 
 func Diff(old, new Manifest, logger *zap.Logger, opts ...diff.Option) (*diff.Result, error) {
+	old.body = dropNullCreationTimestamp(old.body)
+	new.body = dropNullCreationTimestamp(new.body)
+
 	if old.IsSecret() && new.IsSecret() {
 		var err error
 		old.body, err = normalizeNewSecret(old.body, new.body)
@@ -58,6 +61,20 @@ func Diff(old, new Manifest, logger *zap.Logger, opts ...diff.Option) (*diff.Res
 	}
 
 	return diff.DiffUnstructureds(*normalizedOld, *normalizedNew, key, opts...)
+}
+
+// dropNullCreationTimestamp returns the given object without `metadata.creationTimestamp` if that is null.
+// Tools like kubeseal write the null into the manifest, but the API server always sets the actual time.
+// remarshal drops it only for the kinds in the scheme, so custom resources would never be in sync.
+func dropNullCreationTimestamp(obj *unstructured.Unstructured) *unstructured.Unstructured {
+	v, found, err := unstructured.NestedFieldNoCopy(obj.Object, "metadata", "creationTimestamp")
+	if err != nil || !found || v != nil {
+		return obj
+	}
+
+	obj = obj.DeepCopy()
+	unstructured.RemoveNestedField(obj.Object, "metadata", "creationTimestamp")
+	return obj
 }
 
 func normalizeNewSecret(old, new *unstructured.Unstructured) (*unstructured.Unstructured, error) {
