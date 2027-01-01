@@ -150,16 +150,15 @@ const (
 	noChangeTitleFormat       = "Ran plan-preview against head commit %s of this pull request. PipeCD detected `0` updated application. It means no deployment will be triggered once this pull request got merged.\n"
 	hasChangeTitleFormat      = "Ran plan-preview against head commit %s of this pull request. PipeCD detected `%d` updated applications and here are their plan results. Once this pull request got merged their deployments will be triggered to run as these estimations.\n"
 	detailsFormat             = "<details>\n<summary>Details (Click me)</summary>\n<p>\n\n``` %s\n%s\n```\n</p>\n</details>\n\n"
-	detailsOmittedMessage     = "The details are too long to display. Please check the actions log to see full details."
+	detailsOmittedMessage     = "The details are too long to display. Please check the actions log to see full details.\n\n"
+	commentTruncatedMessage   = "\n**This comment is too long, so the rest was left out. Please check the actions log to see the full result.**\n"
 	appInfoWithEnvFormat      = "app: [%s](%s), env: %s, kind: %s"
 	appInfoWithoutEnvFormat   = "app: [%s](%s), kind: %s"
 	appInfoWithEnvFormatV1    = "app: [%s](%s), env: %s, planned plugin(s): %s"
 	appInfoWithoutEnvFormatV1 = "app: [%s](%s), planned plugin(s): %s"
 
+	// GitHub rejects a comment that has more characters.
 	ghMessageLenLimit = 65536
-
-	// Limit of details
-	detailsLenLimit = ghMessageLenLimit - 5000 // 5000 characters could be used for other parts in the comment message.
 
 	githubServerURLEnv  = "GITHUB_SERVER_URL"
 	githubRepositoryEnv = "GITHUB_REPOSITORY"
@@ -171,8 +170,48 @@ const (
 	prefixTerraformChangesToOutput = "Changes to Outputs:"
 )
 
+// makeCommentBody makes a comment that GitHub accepts: details are omitted when
+// they do not fit, and if there are too many applications the comment is cut.
 func makeCommentBody(event *githubEvent, r *PlanPreviewResult, title string) string {
+	// The titles, summaries and errors count as well, so the details can only
+	// use the space that is left.
+	withoutDetails := renderCommentBody(event, r, title, 0)
+	space := ghMessageLenLimit - utf8.RuneCountInString(withoutDetails)
+
+	return truncateCommentBody(renderCommentBody(event, r, title, space))
+}
+
+// truncateCommentBody cuts the comment after the last line that fits.
+func truncateCommentBody(body string) string {
+	runes := []rune(body)
+	if len(runes) <= ghMessageLenLimit {
+		return body
+	}
+	body = string(runes[:ghMessageLenLimit-utf8.RuneCountInString(commentTruncatedMessage)])
+	if i := strings.LastIndex(body, "\n"); i >= 0 {
+		body = body[:i+1]
+	}
+	return body + commentTruncatedMessage
+}
+
+// renderCommentBody replaces details with a short message if they need more than
+// the given space, in addition to the space of that message.
+func renderCommentBody(event *githubEvent, r *PlanPreviewResult, title string, space int) string {
 	var b strings.Builder
+
+	writeDetails := func(lang, details string) {
+		if details == "" {
+			return
+		}
+		details = fmt.Sprintf(detailsFormat, lang, details)
+		needed := max(0, utf8.RuneCountInString(details)-utf8.RuneCountInString(detailsOmittedMessage))
+		if needed > space {
+			b.WriteString(detailsOmittedMessage)
+			return
+		}
+		space -= needed
+		b.WriteString(details)
+	}
 
 	fmt.Fprintf(&b, "%s\n", makeFilterComment(title))
 
@@ -208,7 +247,6 @@ func makeCommentBody(event *githubEvent, r *PlanPreviewResult, title string) str
 		b.WriteString("\n## Plans\n\n")
 	}
 
-	var detailLen int
 	for _, app := range changedApps {
 		fmt.Fprintf(&b, "### %s\n", makeTitleText(&app.ApplicationInfo))
 		fmt.Fprintf(&b, "Sync strategy: %s\n", app.SyncStrategy)
@@ -226,18 +264,7 @@ func makeCommentBody(event *githubEvent, r *PlanPreviewResult, title string) str
 				}
 				details = terraformPlanToDiff(details)
 			}
-
-			l := utf8.RuneCountInString(details)
-			if detailLen+l > detailsLenLimit {
-				fmt.Fprintf(&b, detailsFormat, lang, detailsOmittedMessage)
-				detailLen += utf8.RuneCountInString(detailsOmittedMessage)
-				continue
-			}
-
-			if l > 0 {
-				detailLen += l
-				fmt.Fprintf(&b, detailsFormat, lang, details)
-			}
+			writeDetails(lang, details)
 		} else {
 			// pipedv1
 			fmt.Fprintf(&b, "  Plugin(s): %s\n", app.AllPluginNames)
@@ -249,29 +276,21 @@ func makeCommentBody(event *githubEvent, r *PlanPreviewResult, title string) str
 			for _, ppr := range app.PluginPlanResults {
 				fmt.Fprintf(&b, "  - %s(%s):\n", ppr.PluginName, ppr.DeployTarget)
 
-				details := string(ppr.PlanDetails)
-				switch ppr.DiffLanguage {
+				var (
+					lang    = ppr.DiffLanguage
+					details = string(ppr.PlanDetails)
+				)
+				switch lang {
 				case "":
-					ppr.DiffLanguage = "diff" // Use diff by default
+					lang = "diff" // Use diff by default
 				case "hcl":
 					if shortened, err := generateTerraformShortPlanDetails(details); err == nil {
 						details = shortened
 					}
 					details = terraformPlanToDiff(details)
-					ppr.DiffLanguage = "diff"
+					lang = "diff"
 				}
-
-				l := utf8.RuneCountInString(details)
-				if detailLen+l > detailsLenLimit {
-					fmt.Fprintf(&b, detailsFormat, ppr.DiffLanguage, detailsOmittedMessage)
-					detailLen += utf8.RuneCountInString(detailsOmittedMessage)
-					continue
-				}
-
-				if l > 0 {
-					detailLen += l
-					fmt.Fprintf(&b, detailsFormat, ppr.DiffLanguage, details)
-				}
+				writeDetails(lang, details)
 			}
 		}
 
@@ -315,16 +334,12 @@ func makeCommentBody(event *githubEvent, r *PlanPreviewResult, title string) str
 					lang = "hcl"
 				}
 
-				if len(app.PlanDetails) > 0 {
-					fmt.Fprintf(&b, detailsFormat, lang, app.PlanDetails)
-				}
+				writeDetails(lang, app.PlanDetails)
 			} else {
 				// pipedv1
 				for _, ppr := range app.PluginPlanResults {
 					fmt.Fprintf(&b, "  - %s(%s):\n", ppr.PluginName, ppr.DeployTarget)
-					if len(ppr.PlanDetails) > 0 {
-						fmt.Fprintf(&b, detailsFormat, ppr.DiffLanguage, ppr.PlanDetails)
-					}
+					writeDetails(ppr.DiffLanguage, string(ppr.PlanDetails))
 				}
 			}
 		}
