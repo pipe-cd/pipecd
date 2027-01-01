@@ -7,7 +7,7 @@ import { ApplicationLiveState } from "~/queries/application-live-state/use-get-a
 import { ApplicationHealthStatusIcon } from "../health-status-icon";
 
 export interface AppLiveStateProps {
-  liveState?: ApplicationLiveState;
+  liveState?: ApplicationLiveState | null;
   liveStateLoading: boolean;
 }
 

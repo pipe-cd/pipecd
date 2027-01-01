@@ -36,7 +36,7 @@ export interface ApplicationDetailProps {
   app?: Application.AsObject | null;
   hasError: boolean;
   refetchApp: () => void;
-  liveState?: ApplicationLiveState;
+  liveState?: ApplicationLiveState | null;
   liveStateLoading: boolean;
 }
 
