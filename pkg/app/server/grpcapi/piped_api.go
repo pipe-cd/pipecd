@@ -1043,13 +1043,22 @@ func (a *PipedAPI) CreateDeploymentChain(ctx context.Context, req *pipedservice.
 	})
 
 	blockAppsMap := make(map[int][]*model.Application, len(req.Matchers))
-	for i, filter := range req.Matchers {
+	for _, filter := range req.Matchers {
 		nodes, blockApps, err := buildChainNodes(filter)
 		if err != nil {
 			return nil, err
 		}
+		// A block without any nodes is never completed, so it would block the rest of the chain.
+		if len(nodes) == 0 {
+			a.logger.Warn("skipped a deployment chain block because no enabled application matched",
+				zap.String("first-application-id", firstDeployment.ApplicationId),
+				zap.String("matcher-name", filter.Name),
+				zap.String("matcher-kind", filter.Kind),
+			)
+			continue
+		}
 
-		blockAppsMap[i+1] = blockApps
+		blockAppsMap[len(chainBlocks)] = blockApps
 		chainBlocks = append(chainBlocks, &model.ChainBlock{
 			Nodes:     nodes,
 			Status:    model.ChainBlockStatus_DEPLOYMENT_BLOCK_PENDING,
