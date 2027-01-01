@@ -257,6 +257,22 @@ func (t *Trigger) checkRepoCandidates(ctx context.Context, repoID string, cs []c
 			continue
 		}
 
+		// Report the sync command that is not allowed to trigger a deployment. Otherwise, it stays
+		// unhandled, and its sender keeps waiting while it is checked again in every iteration.
+		// A chain sync command has to stay unhandled, because its deployment chain waits
+		// for the deployment and can continue once onChain is enabled.
+		if !shouldTrigger && c.kind == model.TriggerKind_ON_COMMAND {
+			t.logger.Info("rejected a sync command because onCommand is disabled in the application config",
+				zap.String("app", app.Name),
+				zap.String("app-id", app.Id),
+				zap.String("command", c.command.Id),
+				zap.String("commander", c.command.Commander),
+			)
+			if err := c.command.Report(ctx, model.CommandStatus_COMMAND_FAILED, nil, nil); err != nil {
+				t.logger.Error("failed to report command status", zap.Error(err))
+			}
+		}
+
 		if !shouldTrigger {
 			t.commitStore.Put(app.Id, headCommit.Hash)
 			continue
