@@ -72,19 +72,25 @@ func AddSSHConfig(cfg configv1.PipedGit) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	sshKeyPath := sshKeyFile.Name()
 	needCleanUp := false
 	defer func() {
 		if needCleanUp {
-			os.Remove(sshKeyFile.Name())
+			os.Remove(sshKeyPath)
 		}
 	}()
 
 	if _, err := sshKeyFile.Write(sshKey); err != nil {
+		_ = sshKeyFile.Close()
+		needCleanUp = true
+		return "", err
+	}
+	if err := sshKeyFile.Close(); err != nil {
 		needCleanUp = true
 		return "", err
 	}
 
-	configData, err := generateSSHConfig(cfg, sshKeyFile.Name())
+	configData, err := generateSSHConfig(cfg, sshKeyPath)
 	if err != nil {
 		needCleanUp = true
 		return "", err
@@ -95,14 +101,18 @@ func AddSSHConfig(cfg configv1.PipedGit) (string, error) {
 		needCleanUp = true
 		return "", fmt.Errorf("could not create/append to %s: %v", cfgPath, err)
 	}
-	defer f.Close()
 
 	if _, err := f.Write([]byte(configData)); err != nil {
+		_ = f.Close()
 		needCleanUp = true
 		return "", fmt.Errorf("failed to write sshConfig to %s: %v", cfgPath, err)
 	}
+	if err := f.Close(); err != nil {
+		needCleanUp = true
+		return "", fmt.Errorf("failed to close %s: %v", cfgPath, err)
+	}
 
-	return sshKeyFile.Name(), nil
+	return sshKeyPath, nil
 }
 
 func generateSSHConfig(cfg configv1.PipedGit, sshKeyFile string) (string, error) {
