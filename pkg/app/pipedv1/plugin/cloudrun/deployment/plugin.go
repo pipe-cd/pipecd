@@ -17,9 +17,11 @@ package deployment
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 
 	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+	"go.uber.org/zap"
 
 	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/cloudrunservice/config"
 )
@@ -61,8 +63,22 @@ func (p *Plugin) ExecuteStage(ctx context.Context, _ *sdk.ConfigNone, dts []*sdk
 }
 
 func (p *Plugin) DetermineVersions(ctx context.Context, _ *sdk.ConfigNone, input *sdk.DetermineVersionsInput[config.CloudRunApplicationSpec]) (*sdk.DetermineVersionsResponse, error) {
-	// TODO implement me
-	panic("implement me")
+	cfg, err := input.Request.DeploymentSource.AppConfig()
+	if err != nil {
+		input.Logger.Error("Failed while loading application config", zap.Error(err))
+		return nil, err
+	}
+
+	path := filepath.Join(input.Request.DeploymentSource.ApplicationDirectory, cfg.Spec.Input.ServiceManifestFile)
+	images, err := loadContainerImages(path)
+	if err != nil {
+		input.Logger.Error("Failed while loading container images", zap.Error(err))
+		return nil, err
+	}
+
+	return &sdk.DetermineVersionsResponse{
+		Versions: determineVersions(images),
+	}, nil
 }
 
 func (p *Plugin) DetermineStrategy(ctx context.Context, _ *sdk.ConfigNone, input *sdk.DetermineStrategyInput[config.CloudRunApplicationSpec]) (*sdk.DetermineStrategyResponse, error) {
