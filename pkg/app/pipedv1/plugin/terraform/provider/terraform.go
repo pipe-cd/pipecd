@@ -174,33 +174,62 @@ func (r PlanResult) NoChanges() bool {
 	return r.Adds == 0 && r.Changes == 0 && r.Destroys == 0 && r.Imports == 0 && !r.HasStateChanges
 }
 
+// Render returns the changes in the plan as a diff, with the signs at the beginning of the lines:
+// first the actions on resources, then the changes to outputs.
 func (r PlanResult) Render() (string, error) {
-	terraformDiffStart := "Terraform will perform the following actions:"
-	if !strings.Contains(r.PlanOutput, terraformDiffStart) {
+	actions, err := r.resourceActions()
+	if err != nil {
+		return "", err
+	}
+	return renderDiff(actions + "\n" + r.outputChanges()), nil
+}
+
+// outputChanges returns the part of the plan that lists the changes to outputs.
+// It ends before the next line that is not indented.
+func (r PlanResult) outputChanges() string {
+	loc := planHasOutputsRegex.FindStringIndex(r.PlanOutput)
+	if loc == nil {
+		return ""
+	}
+	changes := r.PlanOutput[loc[0]:]
+	if end := planUnindentedLineRegex.FindStringIndex(changes[loc[1]-loc[0]:]); end != nil {
+		changes = changes[:loc[1]-loc[0]+end[0]]
+	}
+	return changes
+}
+
+// resourceActions returns the part of the plan that lists the actions on resources, up to the line that counts them.
+func (r PlanResult) resourceActions() (string, error) {
+	_, actions, ok := strings.Cut(r.PlanOutput, "Terraform will perform the following actions:")
+	if !ok {
 		return "", nil
 	}
-	startIndex := strings.Index(r.PlanOutput, terraformDiffStart) + len(terraformDiffStart)
-
-	terraformDiffEnd := fmt.Sprintf("Plan: %d to import, %d to add, %d to change, %d to destroy.", r.Imports, r.Adds, r.Changes, r.Destroys)
-	endIndex := strings.Index(r.PlanOutput, terraformDiffEnd) + len(terraformDiffEnd)
-	if endIndex < startIndex {
-		terraformDiffEnd = fmt.Sprintf("Plan: %d to add, %d to change, %d to destroy.", r.Adds, r.Changes, r.Destroys)
-		endIndex = strings.Index(r.PlanOutput, terraformDiffEnd) + len(terraformDiffEnd)
-	}
-
-	if endIndex < startIndex {
+	loc := planHasChangeRegex.FindStringIndex(actions)
+	if loc == nil {
 		return "", fmt.Errorf("unable to parse Terraform plan result")
 	}
+	return actions[:loc[1]], nil
+}
 
-	out := r.PlanOutput[startIndex:endIndex]
-
+func renderDiff(out string) string {
 	var rendered strings.Builder
 	var curlyBracketStack []rune
 	var squareBracketStack []rune
+	var text *multilineString
 
 	scanner := bufio.NewScanner(strings.NewReader(out))
 	for scanner.Scan() {
 		line := scanner.Text()
+		if text != nil {
+			var end bool
+			line, end = text.renderLine(line)
+			rendered.WriteString(line)
+			rendered.WriteString("\n")
+			if end {
+				text = nil
+			}
+			continue
+		}
 		if len(line) == 0 {
 			continue
 		}
@@ -225,6 +254,10 @@ func (r PlanResult) Render() (string, error) {
 		// Move sign to the beginning.
 		if head == '+' || head == '-' || head == '~' {
 			r[0], r[pos] = r[pos], r[0]
+			pos += 2
+		}
+		if strings.HasSuffix(line, "<<-EOT") {
+			text = &multilineString{sign: r[0], column: pos}
 		}
 
 		// Corresponding pairs with corresponding sign.
@@ -245,16 +278,46 @@ func (r PlanResult) Render() (string, error) {
 		rendered.WriteString("\n")
 	}
 
-	return rendered.String(), nil
+	return rendered.String()
+}
+
+// multilineString is a string that the plan shows on several lines, from <<-EOT to EOT.
+// The lines in between are the value itself, which can start with a sign or end with a bracket.
+type multilineString struct {
+	sign   rune // The sign of the line with <<-EOT.
+	column int  // The column where the attribute, output or element starts, and also EOT.
+}
+
+// renderLine returns a line of the string with its sign at the beginning, and whether it is the last one.
+// When the string is changed, the signs of its lines are two columns to the right of the attribute.
+func (s multilineString) renderLine(line string) (string, bool) {
+	r := []rune(line)
+	if _, pos := headRuneWithoutWhiteSpace(r); pos == s.column && strings.HasPrefix(string(r[pos:]), "EOT") {
+		r[0] = s.sign
+		return string(r), true
+	}
+
+	sign := ' '
+	if s.sign == '+' || s.sign == '-' {
+		sign = s.sign
+	} else if signPos := s.column + 2; len(r) > signPos && (r[signPos] == '+' || r[signPos] == '-') {
+		sign, r[signPos] = r[signPos], ' '
+	}
+	if len(r) == 0 {
+		return strings.TrimSpace(string(sign)), false
+	}
+	r[0] = sign
+	return string(r), false
 }
 
 // resourceKeywordIndex returns the index of the "resource" keyword that opens a
-// resource block, or -1 when the line opens another kind of block, such as a
-// data source read during apply, whose type or name may contain "resource".
+// resource block, or -1 when the line opens something else, such as a data
+// source read during apply, whose type or name may contain "resource", or an
+// output with that name.
 func resourceKeywordIndex(r []rune) int {
 	for i, c := range r {
 		if unicode.IsLetter(c) {
-			if strings.HasPrefix(string(r[i:]), "resource ") {
+			if strings.HasPrefix(string(r[i:]), `resource "`) {
 				return i
 			}
 			return -1
@@ -374,6 +437,8 @@ var (
 	// Keep this regex for backward compatibility.
 	planHasChangeRegex  = regexp.MustCompile(`(?m)^Plan:(?: (\d+) to import,)?? (\d+) to add, (\d+) to change, (\d+) to destroy\.$`)
 	planHasOutputsRegex = regexp.MustCompile(`(?m)^Changes to Outputs:$`)
+
+	planUnindentedLineRegex = regexp.MustCompile(`(?m)^\S`)
 )
 
 // Borrowed from https://github.com/acarl005/stripansi
