@@ -15,11 +15,18 @@
 package store
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	kubeconfig "github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/config"
+	"github.com/pipe-cd/pipecd/pkg/app/pipedv1/plugin/kubernetes/provider"
 )
 
 func TestResourceMatcher_matchGVK(t *testing.T) {
@@ -212,5 +219,118 @@ func TestNewResourceMatcher(t *testing.T) {
 	}
 	if len(matcher.excludes) != 2 {
 		t.Errorf("Expected 2 excludes, got %d", len(matcher.excludes))
+	}
+}
+
+func TestReflector_multipleAPIVersions(t *testing.T) {
+	t.Parallel()
+
+	const (
+		appID   = "app-1"
+		v1      = "autoscaling/v1"
+		v2      = "autoscaling/v2"
+		v2beta2 = "autoscaling/v2beta2"
+	)
+
+	// hpa returns the same HorizontalPodAutoscaler as it is served in the given API version.
+	// The original API version is the one it was defined with in Git. It is empty for an object
+	// that was created by a controller.
+	hpa := func(apiVersion, original string, maxReplicas int64) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": apiVersion,
+			"kind":       "HorizontalPodAutoscaler",
+			"spec":       map[string]any{"maxReplicas": maxReplicas},
+		}}
+		u.SetName("web")
+		u.SetUID("hpa-uid")
+		if original == "" {
+			u.SetOwnerReferences([]metav1.OwnerReference{{UID: "owner-uid"}})
+			return u
+		}
+		u.SetAnnotations(map[string]string{
+			provider.LabelManagedBy:          provider.ManagedByPiped,
+			provider.LabelApplication:        appID,
+			provider.LabelOriginalAPIVersion: original,
+		})
+		return u
+	}
+	owner := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject"}}
+	owner.SetName("web")
+	owner.SetUID("owner-uid")
+	owner.SetAnnotations(map[string]string{provider.LabelApplication: appID})
+
+	newReflector := func() (*reflector, *deployTargetResources) {
+		dtr := newDeployTargetResources("target-1")
+		r := &reflector{resourceEventHandler: dtr, logger: zap.NewNop()}
+		r.setWatchingAPIVersions([]schema.GroupVersionKind{
+			schema.FromAPIVersionAndKind(v2, "HorizontalPodAutoscaler"),
+			schema.FromAPIVersionAndKind(v1, "HorizontalPodAutoscaler"),
+			schema.FromAPIVersionAndKind("keda.sh/v1alpha1", "ScaledObject"),
+		})
+		return r, dtr
+	}
+	livestate := func(dtr *deployTargetResources) []provider.Manifest {
+		return slices.DeleteFunc(dtr.getApplicationResources(appID).livestate(), func(m provider.Manifest) bool {
+			return m.UID() != "hpa-uid"
+		})
+	}
+
+	testcases := []struct {
+		name     string
+		original string
+		expected string
+	}{
+		{name: "defined as v2", original: v2, expected: v2},
+		{name: "defined as v1", original: v1, expected: v1},
+		{name: "defined in a version that is not served", original: v2beta2, expected: v2},
+		{name: "created by a controller", original: "", expected: v2},
+	}
+
+	for _, tc := range testcases {
+		// The events of the API versions are received independently, so any of them can be the last one.
+		for _, order := range [][]string{{v1, v2}, {v2, v1}} {
+			t.Run(tc.name+", "+order[1]+" is received last", func(t *testing.T) {
+				t.Parallel()
+
+				r, dtr := newReflector()
+				for _, v := range order {
+					r.OnAdd(hpa(v, tc.original, 5), true)
+				}
+				r.OnAdd(owner, true)
+				dtr.initialize()
+				require.Equal(t, []provider.Manifest{provider.FromUnstructured(hpa(tc.expected, tc.original, 5))}, livestate(dtr))
+
+				for _, v := range order {
+					r.OnUpdate(hpa(v, tc.original, 5), hpa(v, tc.original, 10))
+				}
+				require.Equal(t, []provider.Manifest{provider.FromUnstructured(hpa(tc.expected, tc.original, 10))}, livestate(dtr))
+
+				for _, v := range order {
+					r.OnDelete(hpa(v, tc.original, 10))
+				}
+				assert.Empty(t, livestate(dtr))
+			})
+		}
+	}
+
+	for _, order := range [][]string{{v1, v2}, {v2, v1}} {
+		t.Run("changed from v1 to v2, "+order[1]+" is received last", func(t *testing.T) {
+			t.Parallel()
+
+			r, dtr := newReflector()
+			for _, v := range order {
+				r.OnAdd(hpa(v, v1, 5), true)
+			}
+			dtr.initialize()
+			for _, v := range order {
+				r.OnUpdate(hpa(v, v1, 5), hpa(v, v2, 5))
+			}
+			require.Equal(t, []provider.Manifest{provider.FromUnstructured(hpa(v2, v2, 5))}, livestate(dtr))
+
+			for _, v := range order {
+				r.OnDelete(hpa(v, v2, 5))
+			}
+			assert.Empty(t, livestate(dtr))
+		})
 	}
 }

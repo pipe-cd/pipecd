@@ -111,6 +111,10 @@ type reflector struct {
 	kubeConfig *restclient.Config
 	// The logger to log the events.
 	logger *zap.Logger
+
+	// The API versions watched for each kind, in the order of preference of the cluster.
+	// This is immutable after the reflector is started.
+	watchingAPIVersions map[schema.GroupKind][]string
 }
 
 // gvkMatcher is used to filter the resources that should be watched.
@@ -169,6 +173,7 @@ func (r *reflector) start(ctx context.Context) ([]schema.GroupVersionKind, error
 			}
 		}
 	}
+	r.setWatchingAPIVersions(watchingResourceKinds)
 	r.logger.Info("filtered target resources",
 		zap.Any("targetResources", targetResources),
 		zap.Any("namespacedTargetResources", namespacedTargetResources),
@@ -213,6 +218,30 @@ func (r *reflector) start(ctx context.Context) ([]schema.GroupVersionKind, error
 	return watchingResourceKinds, nil
 }
 
+// setWatchingAPIVersions stores the API versions watched for each kind.
+// The given kinds must be in the order returned by the discovery API, which starts with the preferred version.
+func (r *reflector) setWatchingAPIVersions(kinds []schema.GroupVersionKind) {
+	r.watchingAPIVersions = make(map[schema.GroupKind][]string, len(kinds))
+	for _, k := range kinds {
+		r.watchingAPIVersions[k.GroupKind()] = append(r.watchingAPIVersions[k.GroupKind()], k.GroupVersion().String())
+	}
+}
+
+// isTargetAPIVersion reports whether the events of the given manifest should be handled.
+// All API versions of a kind are watched, so the events of an object are received once for each of them.
+// For example, a HorizontalPodAutoscaler is received as both autoscaling/v2 and autoscaling/v1.
+// Only one of them is handled: the version defined in Git, because the drift detection compares
+// the live manifest with the one in Git, or the preferred version when that one is not watched.
+func (r *reflector) isTargetAPIVersion(m provider.Manifest) bool {
+	original := schema.FromAPIVersionAndKind(m.GetAnnotations()[provider.LabelOriginalAPIVersion], m.Kind())
+	if slices.Contains(r.watchingAPIVersions[original.GroupKind()], original.GroupVersion().String()) {
+		return m.APIVersion() == original.GroupVersion().String()
+	}
+
+	versions := r.watchingAPIVersions[m.GroupVersionKind().GroupKind()]
+	return len(versions) == 0 || m.APIVersion() == versions[0]
+}
+
 // OnAdd implements cache.ResourceEventHandler.
 func (r *reflector) OnAdd(obj any, isInInitialList bool) {
 	u, ok := obj.(*unstructured.Unstructured)
@@ -222,6 +251,9 @@ func (r *reflector) OnAdd(obj any, isInInitialList bool) {
 	}
 
 	m := provider.FromUnstructured(u)
+	if !r.isTargetAPIVersion(m) {
+		return
+	}
 
 	r.logger.Debug("received add event", zap.String("manifest", m.Key().ReadableString()))
 	r.resourceEventHandler.onAdd(m)
@@ -242,6 +274,9 @@ func (r *reflector) OnUpdate(oldObj, newObj any) {
 
 	m := provider.FromUnstructured(u)
 	oldM := provider.FromUnstructured(oldU)
+	if !r.isTargetAPIVersion(m) {
+		return
+	}
 
 	r.logger.Debug("received update event", zap.String("manifest", m.Key().ReadableString()))
 	r.resourceEventHandler.onUpdate(oldM, m)
@@ -256,6 +291,9 @@ func (r *reflector) OnDelete(obj any) {
 	}
 
 	m := provider.FromUnstructured(u)
+	if !r.isTargetAPIVersion(m) {
+		return
+	}
 
 	r.logger.Debug("received delete event", zap.String("manifest", m.Key().ReadableString()))
 	r.resourceEventHandler.onDelete(m)
