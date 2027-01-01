@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestApplicationConfigSpec_UnmarshalJSON(t *testing.T) {
+func TestApplicationConfigSpec_UnmarshalJSONFromInput(t *testing.T) {
 	t.Parallel()
 
 	want := ApplicationConfigSpec{
