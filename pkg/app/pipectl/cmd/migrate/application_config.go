@@ -253,6 +253,18 @@ func (c *applicationConfig) migrateApplicationConfig(_ context.Context, configFi
 				pluginCfg["ecs"][key] = oldSpec[key]
 			}
 		}
+
+		// pipedv0 runs a standalone task when there is no serviceDefinitionFile,
+		// but pipedv1 also needs runStandaloneTask, which defaults to false there.
+		input, _ := oldSpec["input"].(map[string]any)
+		if file, _ := input["serviceDefinitionFile"].(string); file == "" && input["runStandaloneTask"] == nil {
+			if input == nil {
+				input = make(map[string]any)
+			}
+			input["runStandaloneTask"] = true
+			pluginCfg["ecs"]["input"] = input
+		}
+
 		spec["plugins"] = pluginCfg
 	case config.KindLambdaApp:
 		logger.Info("migrating lambda application config", zap.String("config-file", configFile))
