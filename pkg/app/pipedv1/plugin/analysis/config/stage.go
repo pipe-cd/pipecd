@@ -33,10 +33,13 @@ type AnalysisStageOptions struct {
 }
 
 func (a *AnalysisStageOptions) Validate() error {
-	if a.Duration == 0 {
+	if a.Duration <= 0 {
 		return fmt.Errorf("the ANALYSIS stage requires duration field")
 	}
 
+	if a.RestartThreshold < 0 {
+		return fmt.Errorf("\"restartThreshold\" must not be negative")
+	}
 	for _, m := range a.Metrics {
 		if m.Template.Name != "" {
 			if err := m.Template.Validate(); err != nil {
