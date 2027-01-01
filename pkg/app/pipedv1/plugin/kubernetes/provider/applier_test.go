@@ -17,6 +17,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"go.uber.org/zap"
@@ -179,6 +180,100 @@ func TestApplier_ApplyManifest(t *testing.T) {
 				t.Errorf("expected error %v, got %v", tc.expectedErr, err)
 			}
 		})
+	}
+}
+
+func TestApplier_AutoCreateNamespaceSkipsManifestWithoutNamespace(t *testing.T) {
+	t.Parallel()
+
+	// What kubectl prints for "kubectl create namespace ''".
+	errEmptyName := errors.New("failed to create namespace: error: name must be specified")
+
+	testCases := []struct {
+		name               string
+		namespace          string
+		expectedNamespaces []string
+	}{
+		{
+			name:               "cluster-scoped manifest",
+			namespace:          "",
+			expectedNamespaces: nil,
+		},
+		{
+			name:               "namespaced manifest",
+			namespace:          "test-namespace",
+			expectedNamespaces: []string{"test-namespace"},
+		},
+	}
+
+	for _, tc := range testCases {
+		for _, op := range []string{"apply", "create"} {
+			t.Run(tc.name+" "+op, func(t *testing.T) {
+				t.Parallel()
+
+				var created []string
+				var sentTo []string
+				record := func(ctx context.Context, kubeconfig, namespace string, manifest Manifest) error {
+					sentTo = append(sentTo, namespace)
+					return nil
+				}
+				mockKubectl := &mockKubectl{
+					CreateNamespaceFunc: func(ctx context.Context, kubeconfig, namespace string) error {
+						created = append(created, namespace)
+						if namespace == "" {
+							return errEmptyName
+						}
+						return nil
+					},
+					ApplyFunc:  record,
+					CreateFunc: record,
+				}
+
+				applier := NewApplier(
+					mockKubectl,
+					config.KubernetesDeploymentInput{
+						AutoCreateNamespace: true,
+					},
+					config.KubernetesDeployTargetConfig{
+						KubeConfigPath: "test-kubeconfig",
+					},
+					zap.NewNop(),
+				)
+
+				manifest := Manifest{
+					body: &unstructured.Unstructured{
+						Object: map[string]any{
+							"apiVersion": "rbac.authorization.k8s.io/v1",
+							"kind":       "ClusterRole",
+							"metadata": map[string]any{
+								"name": "test-role",
+							},
+						},
+					},
+				}
+				if tc.namespace != "" {
+					manifest.body.SetAPIVersion("v1")
+					manifest.body.SetKind("ConfigMap")
+					manifest.body.SetNamespace(tc.namespace)
+				}
+
+				var err error
+				if op == "apply" {
+					err = applier.ApplyManifest(context.Background(), manifest)
+				} else {
+					err = applier.CreateManifest(context.Background(), manifest)
+				}
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				if !slices.Equal(created, tc.expectedNamespaces) {
+					t.Errorf("expected namespaces %q to be created, got %q", tc.expectedNamespaces, created)
+				}
+				if !slices.Equal(sentTo, []string{tc.namespace}) {
+					t.Errorf("expected the manifest to be sent once to namespace %q, got %q", tc.namespace, sentTo)
+				}
+			})
+		}
 	}
 }
 

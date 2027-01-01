@@ -52,7 +52,9 @@ func NewApplier(kubectl kubectl, input config.KubernetesDeploymentInput, cp conf
 
 // ApplyManifest does applying the given manifest.
 func (a *Applier) ApplyManifest(ctx context.Context, manifest Manifest) error {
-	if a.input.AutoCreateNamespace {
+	// A manifest without a namespace, such as a cluster-scoped one, has no namespace to create,
+	// and kubectl rejects an empty name.
+	if a.input.AutoCreateNamespace && manifest.Key().Namespace() != "" {
 		err := a.kubectl.CreateNamespace(
 			ctx,
 			a.deployTarget.KubeConfigPath,
@@ -73,7 +75,9 @@ func (a *Applier) ApplyManifest(ctx context.Context, manifest Manifest) error {
 
 // CreateManifest uses kubectl to create the given manifests.
 func (a *Applier) CreateManifest(ctx context.Context, manifest Manifest) error {
-	if a.input.AutoCreateNamespace {
+	// A manifest without a namespace, such as a cluster-scoped one, has no namespace to create,
+	// and kubectl rejects an empty name.
+	if a.input.AutoCreateNamespace && manifest.Key().Namespace() != "" {
 		err := a.kubectl.CreateNamespace(
 			ctx,
 			a.deployTarget.KubeConfigPath,
