@@ -38,7 +38,11 @@ func MakeCommitURL(repoURL, hash string) (string, error) {
 	repoPath = strings.TrimSuffix(repoPath, ".git")
 
 	subPath := ""
-	switch u.Host {
+		host := u.Host
+		if u.Scheme == "ssh" {
+				host = u.Hostname()
+		}
+	switch host {
 	case "github.com", "gitlab.com":
 		subPath = "commit"
 	case "bitbucket.org":
@@ -50,7 +54,7 @@ func MakeCommitURL(repoURL, hash string) (string, error) {
 		subPath = "commit"
 	}
 
-	return fmt.Sprintf("%s://%s/%s/%s/%s", scheme, u.Host, repoPath, subPath, hash), nil
+	return fmt.Sprintf("%s://%s/%s/%s/%s", scheme, host, repoPath, subPath, hash), nil
 }
 
 func normalizeDir(dir string) string {
@@ -80,7 +84,11 @@ func MakeDirURL(repoURL, dir, branch string) (string, error) {
 	repoPath = strings.TrimSuffix(repoPath, ".git")
 
 	subPath := ""
-	switch u.Host {
+		host := u.Host
+		if u.Scheme == "ssh" {
+				host = u.Hostname()
+		}
+	switch host {
 	case "github.com", "gitlab.com":
 		subPath = "tree"
 	case "bitbucket.org":
@@ -94,10 +102,10 @@ func MakeDirURL(repoURL, dir, branch string) (string, error) {
 
 	dir = normalizeDir(dir)
 	if dir == "" {
-		return fmt.Sprintf("%s://%s/%s/%s/%s", scheme, u.Host, repoPath, subPath, branch), nil
+		return fmt.Sprintf("%s://%s/%s/%s/%s", scheme, host, repoPath, subPath, branch), nil
 	}
 
-	return fmt.Sprintf("%s://%s/%s/%s/%s/%s", scheme, u.Host, repoPath, subPath, branch, dir), nil
+	return fmt.Sprintf("%s://%s/%s/%s/%s/%s", scheme, host, repoPath, subPath, branch, dir), nil
 }
 
 // MakeFileCreationURL builds a link to create a file under the given directory.
@@ -113,6 +121,7 @@ func MakeFileCreationURL(repoURL, dir, branch, filename, value string) (string, 
 	if u.Scheme == "ssh" {
 		u.Scheme = "https"
 		u.User = nil
+			u.Host = u.Hostname()
 	}
 	repoPath := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
 	dir = normalizeDir(dir)
