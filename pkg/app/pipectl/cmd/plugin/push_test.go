@@ -67,6 +67,36 @@ func TestPush_parseFilePaths(t *testing.T) {
 			want:    nil,
 			wantErr: true,
 		},
+		{
+			name:    "invalid format (empty file path)",
+			input:   []string{"linux/amd64="},
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "invalid format (whitespace file path)",
+			input:   []string{"linux/amd64=   "},
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "invalid platform (empty os)",
+			input:   []string{"/amd64=/path/to/file1"},
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "invalid platform (empty arch)",
+			input:   []string{"linux/=/path/to/file1"},
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "duplicate platform entry",
+			input:   []string{"linux/amd64=/path/to/file1", "linux/amd64=/path/to/file2"},
+			want:    nil,
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -115,6 +145,36 @@ func TestPush_parsePlatform(t *testing.T) {
 		{
 			name:    "invalid (extra part)",
 			input:   "linux/amd64/extra",
+			want:    oci.Platform{},
+			wantErr: true,
+		},
+		{
+			name:    "invalid (empty os)",
+			input:   "/amd64",
+			want:    oci.Platform{},
+			wantErr: true,
+		},
+		{
+			name:    "invalid (empty arch)",
+			input:   "linux/",
+			want:    oci.Platform{},
+			wantErr: true,
+		},
+		{
+			name:    "invalid (empty os and arch)",
+			input:   "/",
+			want:    oci.Platform{},
+			wantErr: true,
+		},
+		{
+			name:    "invalid (whitespace os)",
+			input:   " /amd64",
+			want:    oci.Platform{},
+			wantErr: true,
+		},
+		{
+			name:    "invalid (whitespace arch)",
+			input:   "linux/ ",
 			want:    oci.Platform{},
 			wantErr: true,
 		},
