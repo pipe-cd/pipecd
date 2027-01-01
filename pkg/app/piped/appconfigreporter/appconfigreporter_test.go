@@ -15,12 +15,17 @@
 package appconfigreporter
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 
+	"github.com/pipe-cd/pipecd/pkg/app/server/service/pipedservice"
 	"github.com/pipe-cd/pipecd/pkg/config"
 	"github.com/pipe-cd/pipecd/pkg/model"
 )
@@ -391,4 +396,35 @@ spec:
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+type fakeAPIClient struct {
+	apiClient
+	err     error
+	reports int
+}
+
+func (c *fakeAPIClient) ReportUnregisteredApplicationConfigurations(_ context.Context, _ *pipedservice.ReportUnregisteredApplicationConfigurationsRequest, _ ...grpc.CallOption) (*pipedservice.ReportUnregisteredApplicationConfigurationsResponse, error) {
+	c.reports++
+	return nil, c.err
+}
+
+func TestReporter_updateUnregisteredApps_retryEmptyReport(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeAPIClient{err: errors.New("unavailable")}
+	r := &Reporter{
+		apiClient: client,
+		logger:    zap.NewNop(),
+	}
+
+	// The empty list must be sent again until the control plane receives it.
+	require.Error(t, r.updateUnregisteredApps(context.Background()))
+	client.err = nil
+	require.NoError(t, r.updateUnregisteredApps(context.Background()))
+	assert.Equal(t, 2, client.reports)
+
+	// There is nothing to report after that.
+	require.NoError(t, r.updateUnregisteredApps(context.Background()))
+	assert.Equal(t, 2, client.reports)
 }
