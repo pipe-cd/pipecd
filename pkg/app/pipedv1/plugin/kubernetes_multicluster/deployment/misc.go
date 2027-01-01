@@ -259,25 +259,7 @@ func deleteVariantResources(ctx context.Context, lp sdk.StageLogPersister, kubec
 		return err
 	}
 
-	services := make([]provider.ResourceKey, 0, len(namespacedLiveResources))
-	workloads := make([]provider.ResourceKey, 0, len(namespacedLiveResources))
-	others := make([]provider.ResourceKey, 0, len(namespacedLiveResources))
-	clusterScoped := make([]provider.ResourceKey, 0, len(clusterScopedLiveResources))
-
-	for _, r := range namespacedLiveResources {
-		switch {
-		case r.IsService():
-			services = append(services, r.Key())
-		case r.IsDeployment() || r.IsStatefulSet():
-			workloads = append(workloads, r.Key())
-		default:
-			others = append(others, r.Key())
-		}
-	}
-
-	for _, r := range clusterScopedLiveResources {
-		clusterScoped = append(clusterScoped, r.Key())
-	}
+	services, workloads, others, clusterScoped := classifyVariantResources(namespacedLiveResources, clusterScopedLiveResources)
 
 	var (
 		deletedCount int
@@ -311,6 +293,30 @@ func deleteVariantResources(ctx context.Context, lp sdk.StageLogPersister, kubec
 	lp.Successf("Successfully deleted %d resources", deletedCount)
 
 	return errors.Join(errs...)
+}
+
+func classifyVariantResources(namespacedLiveResources, clusterScopedLiveResources []provider.Manifest) (services, workloads, others, clusterScoped []provider.ResourceKey) {
+	services = make([]provider.ResourceKey, 0, len(namespacedLiveResources))
+	workloads = make([]provider.ResourceKey, 0, len(namespacedLiveResources))
+	others = make([]provider.ResourceKey, 0, len(namespacedLiveResources))
+	clusterScoped = make([]provider.ResourceKey, 0, len(clusterScopedLiveResources))
+
+	for _, r := range namespacedLiveResources {
+		switch {
+		case r.IsService():
+			services = append(services, r.Key())
+		case r.IsWorkload():
+			workloads = append(workloads, r.Key())
+		default:
+			others = append(others, r.Key())
+		}
+	}
+
+	for _, r := range clusterScopedLiveResources {
+		clusterScoped = append(clusterScoped, r.Key())
+	}
+
+	return services, workloads, others, clusterScoped
 }
 
 // deleteResources deletes the given resources.
