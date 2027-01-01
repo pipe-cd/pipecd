@@ -89,7 +89,9 @@ type rowDataConverter struct {
 func (r *rowDataConverter) Data() map[string]any {
 	jsonRaw := convertKeys(json.RawMessage(r.val), convertSnakeToCamel)
 	obj := make(map[string]any)
-	json.Unmarshal(jsonRaw, &obj)
+	if err := json.Unmarshal(jsonRaw, &obj); err != nil {
+		return map[string]any{}
+	}
 	return obj
 }
 
@@ -101,13 +103,16 @@ func convertKeys(j json.RawMessage, convertFunc func(string) string) json.RawMes
 		return j
 	}
 
-	for k, v := range m {
-		fixed := convertFunc(k)
-		delete(m, k)
-		m[fixed] = convertKeys(v, convertFunc)
+	if m == nil {
+		return j
 	}
 
-	b, err := json.Marshal(m)
+	res := make(map[string]json.RawMessage, len(m))
+	for k, v := range m {
+		res[convertFunc(k)] = convertKeys(v, convertFunc)
+	}
+
+	b, err := json.Marshal(res)
 	if err != nil {
 		return j
 	}
