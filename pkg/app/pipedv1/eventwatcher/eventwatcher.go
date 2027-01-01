@@ -763,7 +763,12 @@ func modifyText(path, regexText, newValue string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to parse the first capturing group regex: %w", err)
 	}
-	for _, s := range re.Sub {
+	topLevel := re.Sub
+	if re.Op == syntax.OpCapture {
+		// The whole regex is one group, e.g. "(v[0-9.]+)", so that group is the top level.
+		topLevel = []*syntax.Regexp{re}
+	}
+	for _, s := range topLevel {
 		if s.Op == syntax.OpCapture {
 			firstGroup = s.String()
 			groupIndex = s.Cap
