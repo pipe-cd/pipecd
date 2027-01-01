@@ -62,6 +62,7 @@ func Run(ctx context.Context, deployTargets map[string]*sdk.DeployTarget[kubecon
 		}
 		dtr.initialize()
 		dtr.watchingResourceKinds = watchingResourceKinds
+		dtr.isUndiscovered = rf.isUndiscovered
 
 		deployTargetResources[deployTarget.Name] = dtr
 	}
@@ -100,6 +101,24 @@ func (s *Store) WatchingResourceKinds(deployTargetName string) ([]schema.GroupVe
 	}
 
 	return dtr.watchingResourceKinds, nil
+}
+
+// UndiscoveredResourceKinds returns the given kinds that should be watched
+// but are not because their group versions could not be discovered.
+func (s *Store) UndiscoveredResourceKinds(deployTargetName string, kinds []schema.GroupVersionKind) ([]schema.GroupVersionKind, error) {
+	dtr, ok := s.deployTargetResources[deployTargetName]
+	if !ok {
+		return nil, fmt.Errorf("deploy target %s not found", deployTargetName)
+	}
+
+	undiscovered := make([]schema.GroupVersionKind, 0)
+	for _, kind := range kinds {
+		if dtr.isUndiscovered(kind) {
+			undiscovered = append(undiscovered, kind)
+		}
+	}
+
+	return undiscovered, nil
 }
 
 // applicationResources is a collection of resources that belong to the same application.
@@ -182,6 +201,10 @@ type deployTargetResources struct {
 	// The list of resources that is watched by the reflector.
 	// This is immutable after the reflector is started.
 	watchingResourceKinds []schema.GroupVersionKind
+
+	// isUndiscovered reports whether the kind should be watched by the reflector
+	// but it is not because its group version could not be discovered.
+	isUndiscovered func(gvk schema.GroupVersionKind) bool
 
 	mu sync.RWMutex
 }

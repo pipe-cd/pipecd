@@ -71,11 +71,26 @@ func TestCalculateSyncState(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		diffResult *provider.DiffListResult
-		commitHash string
-		want       sdk.ApplicationSyncState
+		name              string
+		diffResult        *provider.DiffListResult
+		undiscoveredKinds []schema.GroupVersionKind
+		commitHash        string
+		want              sdk.ApplicationSyncState
 	}{
+		{
+			name:       "no changes but some kinds could not be discovered",
+			diffResult: &provider.DiffListResult{},
+			undiscoveredKinds: []schema.GroupVersionKind{
+				{Group: "apps", Version: "v1", Kind: "Deployment"},
+				{Group: "batch", Version: "v1", Kind: "Job"},
+			},
+			commitHash: "1234567",
+			want: sdk.ApplicationSyncState{
+				Status:      sdk.ApplicationSyncStateUnknown,
+				ShortReason: "Some resource kinds could not be checked",
+				Reason:      "The API groups of these resource kinds were not available when the plugin started, restart it to check them: apps/v1:Deployment, batch/v1:Job",
+			},
+		},
 		{
 			name: "all resources are in sync",
 			diffResult: &provider.DiffListResult{
@@ -533,10 +548,42 @@ data:
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := calculateSyncState(tt.diffResult, tt.commitHash)
+			got := calculateSyncState(tt.diffResult, tt.undiscoveredKinds, tt.commitHash)
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestCalculateSyncState_changesAndUndiscoveredKinds(t *testing.T) {
+	t.Parallel()
+
+	diffResult := &provider.DiffListResult{
+		Adds: []provider.Manifest{makeTestManifest(t, `
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-config
+`)},
+	}
+	undiscoveredKinds := []schema.GroupVersionKind{{Group: "apps", Version: "v1", Kind: "Deployment"}}
+
+	got := calculateSyncState(diffResult, undiscoveredKinds, "1234567")
+	assert.Equal(t, sdk.ApplicationSyncStateOutOfSync, got.Status)
+}
+
+func TestResourceKinds(t *testing.T) {
+	t.Parallel()
+
+	manifests := []provider.Manifest{
+		makeTestManifest(t, "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: a"),
+		makeTestManifest(t, "apiVersion: v1\nkind: Service\nmetadata:\n  name: a"),
+		makeTestManifest(t, "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: b"),
+	}
+
+	assert.Equal(t, []schema.GroupVersionKind{
+		{Group: "apps", Version: "v1", Kind: "Deployment"},
+		{Version: "v1", Kind: "Service"},
+	}, resourceKinds(manifests))
 }
 
 func TestFilterIgnoringManifests(t *testing.T) {

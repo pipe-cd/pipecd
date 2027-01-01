@@ -16,6 +16,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -111,6 +112,10 @@ type reflector struct {
 	kubeConfig *restclient.Config
 	// The logger to log the events.
 	logger *zap.Logger
+
+	// The group versions whose resources could not be discovered.
+	// This is immutable after the reflector is started.
+	undiscovered map[schema.GroupVersion]error
 }
 
 // gvkMatcher is used to filter the resources that should be watched.
@@ -139,7 +144,14 @@ func (r *reflector) start(ctx context.Context) ([]schema.GroupVersionKind, error
 	}
 	_, lists, err := discoveryClient.ServerGroupsAndResources()
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch groups and resources: %v", err)
+		var failed *discovery.ErrGroupDiscoveryFailed
+		if !errors.As(err, &failed) || !slices.ContainsFunc(lists, hasResources) {
+			return nil, fmt.Errorf("failed to fetch groups and resources: %v", err)
+		}
+		// Only some groups failed, for example an aggregated API whose backend is down.
+		// The resources of the other groups are still returned, so keep going with them.
+		r.logger.Warn("failed to fetch the resources of some groups, they are not watched until the plugin is restarted", zap.Error(err))
+		r.undiscovered = failed.Groups
 	}
 
 	var (
@@ -211,6 +223,17 @@ func (r *reflector) start(ctx context.Context) ([]schema.GroupVersionKind, error
 
 	r.logger.Info("all informer caches have been synced")
 	return watchingResourceKinds, nil
+}
+
+func hasResources(list *metav1.APIResourceList) bool {
+	return len(list.APIResources) > 0
+}
+
+// isUndiscovered returns true if the given kind should be watched
+// but it is not because its group version could not be discovered.
+func (r *reflector) isUndiscovered(gvk schema.GroupVersionKind) bool {
+	_, ok := r.undiscovered[gvk.GroupVersion()]
+	return ok && r.targetMatcher.matchGVK(gvk)
 }
 
 // OnAdd implements cache.ResourceEventHandler.
