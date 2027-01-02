@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@babel/runtime": "^7.26.10",
-    "@tanstack/eslint-plugin-query": "4",
+    "@tanstack/eslint-plugin-query": "5",
     "@testing-library/dom": "^8.0.0",
     "@testing-library/jest-dom": "^5.14.1",
     "@testing-library/react": "^13.4.0",
