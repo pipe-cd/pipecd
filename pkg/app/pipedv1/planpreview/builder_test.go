@@ -431,6 +431,11 @@ spec:
 		require.Empty(t, res.Error)
 		assert.Equal(t, []string{"plugin-unimplemented", "plugin-active"}, res.PluginNames)
 		assert.True(t, activePlugin.gotRunningSource)
+
+		// Each deploy source is prepared in its own directory: one for the target commit and one for the running commit.
+		entries, err := os.ReadDir(b.workingDir)
+		require.NoError(t, err)
+		assert.Len(t, entries, 2)
 		require.Len(t, res.PluginPlanResults, 1)
 		assert.Equal(t, "plugin-active", res.PluginPlanResults[0].PluginName)
 	})
