@@ -131,6 +131,9 @@ func TestApplicationConfig_migrateApplicationConfig(t *testing.T) {
 				"spec": map[string]any{
 					"name":        "terraform-app",
 					"description": "Terraform application",
+					"planner": map[string]any{
+						"autoRollback": false,
+					},
 					"plugins": map[string]any{
 						"terraform": map[string]any{
 							"input": map[string]any{
@@ -245,6 +248,87 @@ func TestApplicationConfig_migrateApplicationConfig(t *testing.T) {
 								"prune": true,
 							},
 						},
+					},
+				},
+			},
+		},
+		{
+			name: "autoRollback in the input moves to the planner",
+			inputConfig: map[string]any{
+				"kind":       "KubernetesApp",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "k8s-app",
+					"input": map[string]any{
+						"autoRollback": false,
+					},
+				},
+			},
+			expected: map[string]any{
+				"kind":       "Application",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "k8s-app",
+					"planner": map[string]any{
+						"autoRollback": false,
+					},
+					"plugins": map[string]any{
+						"kubernetes": map[string]any{
+							"input": map[string]any{
+								"autoRollback": false,
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "autoRollback in the planner is kept",
+			inputConfig: map[string]any{
+				"kind":       "TerraformApp",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "terraform-app",
+					"planner": map[string]any{
+						"alwaysUsePipeline": true,
+						"autoRollback":      true,
+					},
+					"input": map[string]any{
+						"autoRollback": false,
+					},
+				},
+			},
+			expected: map[string]any{
+				"kind":       "Application",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "terraform-app",
+					"planner": map[string]any{
+						"alwaysUsePipeline": true,
+						"autoRollback":      true,
+					},
+				},
+			},
+		},
+		{
+			name: "null autoRollback in a TerraformApp input is treated as unset",
+			inputConfig: map[string]any{
+				"kind":       "TerraformApp",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "terraform-app",
+					"input": map[string]any{
+						"autoRollback": nil,
+					},
+				},
+			},
+			expected: map[string]any{
+				"kind":       "Application",
+				"apiVersion": "pipecd.dev/v1beta1",
+				"spec": map[string]any{
+					"name": "terraform-app",
+					"planner": map[string]any{
+						"autoRollback": false,
 					},
 				},
 			},
@@ -457,7 +541,7 @@ func TestApplicationConfig_migrateApplicationConfig(t *testing.T) {
 			migratedSpec := migratedConfig["spec"].(map[string]any)
 
 			// Check generic fields
-			for _, key := range []string{"name", "description", "labels"} {
+			for _, key := range []string{"name", "description", "labels", "planner"} {
 				if expectedValue, exists := expectedSpec[key]; exists {
 					assert.Equal(t, expectedValue, migratedSpec[key])
 				}
