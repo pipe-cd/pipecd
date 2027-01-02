@@ -394,12 +394,13 @@ func (a *PipedAPI) CreateDeployment(ctx context.Context, req *pipedservice.Creat
 	if err != nil {
 		return nil, err
 	}
-	if err := a.validateAppBelongsToPiped(ctx, req.Deployment.ApplicationId, pipedID); err != nil {
+	deployment := req.GetDeployment()
+	if err := a.validateDeploymentCreation(ctx, deployment, projectID, pipedID); err != nil {
 		return nil, err
 	}
 
-	if err := a.deploymentStore.Add(ctx, req.Deployment); err != nil {
-		return nil, gRPCStoreError(err, fmt.Sprintf("add deployment %s", req.Deployment.Id))
+	if err := a.deploymentStore.Add(ctx, deployment); err != nil {
+		return nil, gRPCStoreError(err, fmt.Sprintf("add deployment %s", deployment.Id))
 	}
 
 	grpcapimetrics.IncDeploymentCounter(projectID)
@@ -957,12 +958,12 @@ func (a *PipedAPI) ReportUnregisteredApplicationConfigurations(ctx context.Conte
 // CreateDeploymentChain creates a new deployment chain object and all required commands to
 // trigger deployment for applications in the chain.
 func (a *PipedAPI) CreateDeploymentChain(ctx context.Context, req *pipedservice.CreateDeploymentChainRequest) (*pipedservice.CreateDeploymentChainResponse, error) {
-	firstDeployment := req.FirstDeployment
 	projectID, pipedID, _, err := rpcauth.ExtractPipedToken(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.validateAppBelongsToPiped(ctx, firstDeployment.ApplicationId, pipedID); err != nil {
+	firstDeployment := req.GetFirstDeployment()
+	if err := a.validateDeploymentCreation(ctx, firstDeployment, projectID, pipedID); err != nil {
 		return nil, err
 	}
 
@@ -1174,6 +1175,16 @@ func (a *PipedAPI) InChainDeploymentPlannable(ctx context.Context, req *pipedser
 		Cancel:       cancel,
 		CancelReason: reason,
 	}, nil
+}
+
+func (a *PipedAPI) validateDeploymentCreation(ctx context.Context, d *model.Deployment, projectID, pipedID string) error {
+	if d == nil {
+		return status.Error(codes.InvalidArgument, "deployment is required")
+	}
+	if d.ProjectId != projectID || d.PipedId != pipedID {
+		return status.Error(codes.PermissionDenied, "deployment must belong to the authenticated project and piped")
+	}
+	return a.validateAppBelongsToPiped(ctx, d.ApplicationId, pipedID)
 }
 
 // validateAppBelongsToPiped checks if the given application belongs to the given piped.
