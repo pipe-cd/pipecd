@@ -199,5 +199,58 @@ describe("findDefaultActiveStageInDeployment", () => {
 
       expect(findDefaultActiveStageInDeployment(deployment)).toBeNull();
     });
+
+    describe("without deploy targets", () => {
+      it("ignores stage.visible and returns running stage", () => {
+        const stageSuccess = createPipelineStage({
+          index: 0,
+          visible: false,
+          status: StageStatus.STAGE_SUCCESS,
+        });
+        const stageRunning = createPipelineStage({
+          index: 1,
+          visible: false,
+          status: StageStatus.STAGE_RUNNING,
+        });
+
+        const deployment = {
+          ...dummyDeployment,
+          platformProvider: "",
+          deployTargetsByPluginMap: [],
+          stagesList: [stageSuccess, stageRunning],
+        };
+
+        expect(findDefaultActiveStageInDeployment(deployment)).toEqual(
+          stageRunning
+        );
+      });
+
+      it("returns latest non-not-started stage when none are running", () => {
+        const stage1 = createPipelineStage({
+          index: 0,
+          visible: false,
+          status: StageStatus.STAGE_SUCCESS,
+        });
+        const stage2 = createPipelineStage({
+          index: 1,
+          visible: false,
+          status: StageStatus.STAGE_SUCCESS,
+        });
+        const stage3 = createPipelineStage({
+          index: 2,
+          visible: false,
+          status: StageStatus.STAGE_NOT_STARTED_YET,
+        });
+
+        const deployment = {
+          ...dummyDeployment,
+          platformProvider: "",
+          deployTargetsByPluginMap: [],
+          stagesList: [stage1, stage2, stage3],
+        };
+
+        expect(findDefaultActiveStageInDeployment(deployment)).toEqual(stage2);
+      });
+    });
   });
 });
