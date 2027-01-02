@@ -20,6 +20,11 @@ func (p *Plugin) {{.Method}}(ctx context.Context, dts []*sdk.DeployTarget[config
 
 {{- if .IsRollback}}
 
+	if input.Request.RunningDeploymentSource.CommitHash == "" {
+		slp.Error("Unable to determine the last deployed commit to rollback. It seems this is the first deployment.")
+		return sdk.StageStatusFailure
+	}
+
 	// TODO: roll back the deploy targets in dts to
 	// input.Request.RunningDeploymentSource, the source that ran before this
 	// deployment. Everything written to slp shows up in the stage log in the UI.

@@ -50,6 +50,9 @@ func (p *Plugin) BuildPipelineSyncStages(ctx context.Context, _ *config.Config, 
 func (p *Plugin) BuildQuickSyncStages(ctx context.Context, _ *config.Config, input *sdk.BuildQuickSyncStagesInput) (*sdk.BuildQuickSyncStagesResponse, error) {
 	stages := []sdk.QuickSyncStage{
 		{
+{{- if gt (len .Stages) 1}}
+			// TODO: quick sync defaults to the first stage, change this if another stage should perform the full sync.
+{{- end}}
 			Name:               {{(index .Stages 0).ConstName}},
 			Description:        "Deploy the application",
 			Rollback:           false,

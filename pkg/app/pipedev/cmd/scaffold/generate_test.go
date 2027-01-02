@@ -204,9 +204,17 @@ func TestGenerateDeployment(t *testing.T) {
 	assert.Contains(t, plugin, "return []string{\n\t\tstageMyPrepare,\n\t\tstageMyApply,\n\t\tstageMyPluginRollback,\n\t}")
 	assert.Contains(t, plugin, "case stageMyPluginRollback:\n\t\treturn &sdk.ExecuteStageResponse{\n\t\t\tStatus: p.executeMyPluginRollback(ctx, dts, input),")
 
-	// A quick sync runs the first stage.
-	assert.Contains(t, string(files["deployment/pipeline.go"]), "Name:               stageMyPrepare,")
-	assert.Contains(t, string(files["deployment/my_plugin_rollback_stage.go"]), "RunningDeploymentSource")
+	// A quick sync runs the first stage, which can be wrong with several stages.
+	const quickSyncTODO = "// TODO: quick sync defaults to the first stage"
+	pipeline := string(files["deployment/pipeline.go"])
+	assert.Contains(t, pipeline, "Name:               stageMyPrepare,")
+	assert.Contains(t, pipeline, quickSyncTODO)
+	assert.NotContains(t, string(generateFiles(t, kindDeployment)["deployment/pipeline.go"]), quickSyncTODO)
+
+	// There is nothing to roll back to on the first deployment.
+	const guard = `if input.Request.RunningDeploymentSource.CommitHash == "" {`
+	assert.Contains(t, string(files["deployment/my_plugin_rollback_stage.go"]), guard)
+	assert.NotContains(t, string(files["deployment/my_apply_stage.go"]), guard)
 	assert.Contains(t, string(files["deployment/my_apply_stage.go"]), "TargetDeploymentSource")
 	assert.Contains(t, string(files["main.go"]), `"example.com/my-plugin/deployment"`)
 	assert.Contains(t, string(files["README.md"]), `"my-plugin": {}`)
