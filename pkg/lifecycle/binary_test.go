@@ -136,6 +136,26 @@ func TestDownloadBinary(t *testing.T) {
 		assert.Equal(t, "test binary content", string(content))
 	})
 
+	t.Run("source url changed", func(t *testing.T) {
+		sourceDir := t.TempDir()
+		oldPath := path.Join(sourceDir, "test-binary-v1")
+		newPath := path.Join(sourceDir, "test-binary-v2")
+		require.NoError(t, os.WriteFile(oldPath, []byte("v1"), 0755))
+		require.NoError(t, os.WriteFile(newPath, []byte("v2"), 0755))
+
+		destDir := t.TempDir()
+		destFile := "test-binary"
+
+		_, err := DownloadBinary(context.TODO(), "file://"+oldPath, destDir, destFile, false, logger)
+		require.NoError(t, err)
+
+		path, err := DownloadBinary(context.TODO(), "file://"+newPath, destDir, destFile, false, logger)
+		require.NoError(t, err)
+		content, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, "v2", string(content))
+	})
+
 	t.Run("context canceled", func(t *testing.T) {
 		destDir := t.TempDir()
 		destFile := "test-binary"
