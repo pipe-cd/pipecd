@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp/syntax"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -612,12 +613,31 @@ func (w *watcher) updateValues(ctx context.Context, repo git.Repo, repoID string
 }
 
 // commitFiles commits changes if the data in Git is different from the latest event.
-func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eventName, commitMsg, gitPath string, replacements []config.EventWatcherReplacement, repo git.Repo, newBranch bool) (string, error) {
+func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eventName, commitMsg, gitPath string, replacements []config.EventWatcherReplacement, repo git.Repo, newBranch bool) (_ string, err error) {
 	for _, r := range replacements {
 		if err := r.Validate(); err != nil {
 			return "", err
 		}
 	}
+
+	// Restore the modified files on failure. The repo is shared by all events,
+	// so otherwise they would be included in the commit of the next event.
+	type original struct {
+		path    string
+		content []byte
+	}
+	originals := make([]original, 0, len(replacements))
+	defer func() {
+		if err == nil {
+			return
+		}
+		// Go backwards to end up with the first content of a file that was modified more than once.
+		for _, o := range slices.Backward(originals) {
+			if restoreErr := os.WriteFile(o.path, o.content, os.ModePerm); restoreErr != nil {
+				w.logger.Error("failed to restore file", zap.String("path", o.path), zap.Error(restoreErr))
+			}
+		}
+	}()
 
 	// Determine files to be changed by comparing with the latest event.
 	changes := make(map[string][]byte, len(replacements))
@@ -649,6 +669,11 @@ func (w *watcher) commitFiles(ctx context.Context, latestEvent *model.Event, eve
 		if upToDate {
 			continue
 		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("failed to read file: %w", err)
+		}
+		originals = append(originals, original{path: path, content: content})
 		if err := os.WriteFile(path, newContent, os.ModePerm); err != nil {
 			return "", fmt.Errorf("failed to write file: %w", err)
 		}
