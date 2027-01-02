@@ -1688,7 +1688,7 @@ func TestPlugin_executeK8sTrafficRoutingStageIstio(t *testing.T) {
 			shouldApplySync: true,
 			expectedStatus:  sdk.StageStatusSuccess,
 			verifyFunc: func(t *testing.T, dynamicClient dynamic.Interface) {
-				verifyVirtualServiceRouting(t, dynamicClient, "traffic-test",
+				verifyVirtualServiceRouting(t, dynamicClient, "traffic-test-vs",
 					[]expectedRoute{
 						{host: "traffic-test", subset: "primary", weight: int32(70)},
 						{host: "traffic-test", subset: "canary", weight: int32(30)},

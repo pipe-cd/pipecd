@@ -494,6 +494,28 @@ func TestPlugin_executeK8sMultiPrimaryRolloutStage_Istio(t *testing.T) {
 		assert.Equal(t, "0012345678", deployment.GetAnnotations()["pipecd.dev/commit-hash"])
 	})
 
+	t.Run("keep the traffic split without istio config", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		dtConfig, dynamicClient := setupTestDeployTargetConfigAndDynamicClient(t)
+		dts := []*sdk.DeployTarget[kubeconfig.KubernetesDeployTargetConfig]{{Name: "default", Config: *dtConfig}}
+		installIstioCRDs(t, dtConfig)
+		applyManifestsByMultiSync(t, ctx, "traffic_routing_istio_no_config", dtConfig)
+
+		plugin := &Plugin{}
+		status, _ := plugin.executeK8sMultiTrafficRoutingStage(ctx, newInput(t, "traffic_routing_istio_no_config", StageK8sMultiTrafficRouting, `{"canary": 30}`), dts)
+		require.Equal(t, sdk.StageStatusSuccess, status)
+
+		status, _ = plugin.executeK8sMultiPrimaryRolloutStage(ctx, newInput(t, "traffic_routing_istio_no_config", StageK8sMultiPrimaryRollout, `{}`), dts)
+		require.Equal(t, sdk.StageStatusSuccess, status)
+
+		verifyVirtualServiceRouting(t, dynamicClient, "first-vs", []expectedRoute{
+			{host: "traffic-test", subset: "primary", weight: 70},
+			{host: "traffic-test", subset: "canary", weight: 30},
+		})
+	})
+
 	t.Run("do not prune the VirtualService", func(t *testing.T) {
 		t.Parallel()
 

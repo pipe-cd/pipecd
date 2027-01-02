@@ -12,6 +12,7 @@ spec:
           - virtualservice.yaml
         kubectlVersion: 1.32.2
       service:
+        kind: Service
         name: traffic-test
       trafficRouting:
         method: istio

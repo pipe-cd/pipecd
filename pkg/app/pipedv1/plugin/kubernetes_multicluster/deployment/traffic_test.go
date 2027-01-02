@@ -665,7 +665,7 @@ func TestPlugin_executeK8sMultiTrafficRoutingStageIstio(t *testing.T) {
 			stageCfg:    kubeconfig.K8sTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 30}},
 			wantStatus:  sdk.StageStatusSuccess,
 			verify: func(t *testing.T, dynamicClient dynamic.Interface) {
-				verifyVirtualServiceRouting(t, dynamicClient, "traffic-test", []expectedRoute{
+				verifyVirtualServiceRouting(t, dynamicClient, "first-vs", []expectedRoute{
 					{host: "traffic-test", subset: "primary", weight: 70},
 					{host: "traffic-test", subset: "canary", weight: 30},
 				})
