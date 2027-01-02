@@ -1,0 +1,67 @@
+package deployment
+
+import (
+	"context"
+	"fmt"
+
+	sdk "github.com/pipe-cd/piped-plugin-sdk-go"
+
+	"{{.Module}}/config"
+)
+
+// Piped keeps one plugin per stage name, so these names must be unique across
+// all the plugins registered in a piped.
+const (
+{{- range .Stages}}
+	{{.ConstName}} = "{{.Name}}"
+{{- end}}
+	{{.Rollback.ConstName}} = "{{.Rollback.Name}}"
+)
+
+type Plugin struct{}
+
+// FetchDefinedStages implements sdk.DeploymentPlugin.
+func (p *Plugin) FetchDefinedStages() []string {
+	return []string{
+{{- range .Stages}}
+		{{.ConstName}},
+{{- end}}
+		{{.Rollback.ConstName}},
+	}
+}
+
+// DetermineVersions implements sdk.DeploymentPlugin.
+func (p *Plugin) DetermineVersions(ctx context.Context, _ *config.Config, input *sdk.DetermineVersionsInput[config.ApplicationConfigSpec]) (*sdk.DetermineVersionsResponse, error) {
+	// TODO: return the versions of what the application deploys, for example the
+	// image tags. The commit hash is a placeholder.
+	return &sdk.DetermineVersionsResponse{
+		Versions: []sdk.ArtifactVersion{
+			{Version: input.Request.DeploymentSource.CommitHash},
+		},
+	}, nil
+}
+
+// DetermineStrategy implements sdk.DeploymentPlugin.
+func (p *Plugin) DetermineStrategy(ctx context.Context, _ *config.Config, input *sdk.DetermineStrategyInput[config.ApplicationConfigSpec]) (*sdk.DetermineStrategyResponse, error) {
+	// Piped asks only when its own rules choose neither a quick sync nor a
+	// pipeline sync. Without a response, the SDK chooses a pipeline sync.
+	return nil, nil
+}
+
+// ExecuteStage implements sdk.DeploymentPlugin.
+func (p *Plugin) ExecuteStage(ctx context.Context, _ *config.Config, dts []*sdk.DeployTarget[config.DeployTargetConfig], input *sdk.ExecuteStageInput[config.ApplicationConfigSpec]) (*sdk.ExecuteStageResponse, error) {
+	switch input.Request.StageName {
+{{- range .Stages}}
+	case {{.ConstName}}:
+		return &sdk.ExecuteStageResponse{
+			Status: p.{{.Method}}(ctx, dts, input),
+		}, nil
+{{- end}}
+	case {{.Rollback.ConstName}}:
+		return &sdk.ExecuteStageResponse{
+			Status: p.{{.Rollback.Method}}(ctx, dts, input),
+		}, nil
+	default:
+		return nil, fmt.Errorf("unsupported stage %q", input.Request.StageName)
+	}
+}

@@ -25,6 +25,7 @@ import (
 )
 
 type initCommand struct {
+	kind      string
 	name      string
 	module    string
 	stages    []string
@@ -32,13 +33,16 @@ type initCommand struct {
 }
 
 func NewCommand() *cobra.Command {
-	i := &initCommand{}
+	i := &initCommand{
+		kind: kindStage,
+	}
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Generate a new stage plugin.",
-		Long:  "Generate the source of a stage plugin that compiles and passes its own tests, with one stub for each stage.",
+		Short: "Generate a new plugin.",
+		Long:  "Generate the source of a stage or deployment plugin that compiles and passes its own tests, with one stub for each stage.",
 		Example: `  pipedev init --name my-plugin --module github.com/your-org/my-plugin
-  pipedev init --name my-plugin --module github.com/your-org/my-plugin --stages MY_PREPARE,MY_CHECK`,
+  pipedev init --name my-plugin --module github.com/your-org/my-plugin --stages MY_PREPARE,MY_CHECK
+  pipedev init --kind deployment --name my-plugin --module github.com/your-org/my-plugin`,
 		// Without this, "--stages A B" would drop B silently.
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -49,6 +53,7 @@ func NewCommand() *cobra.Command {
 		RunE: cli.WithContext(i.run),
 	}
 
+	cmd.Flags().StringVar(&i.kind, "kind", i.kind, "The kind of the plugin, 'stage' or 'deployment'. A deployment plugin also gets a rollback stage.")
 	cmd.Flags().StringVar(&i.name, "name", i.name, "The name of the plugin, as it is registered in the piped config. For example, 'my-plugin'.")
 	cmd.Flags().StringVar(&i.module, "module", i.module, "The Go module path of the plugin. For example, 'github.com/your-org/my-plugin'.")
 	cmd.Flags().StringSliceVar(&i.stages, "stages", i.stages, "The stages of the plugin, in UPPER_SNAKE_CASE. For example, 'MY_PREPARE,MY_CHECK'. Defaults to one stage named after the plugin.")
@@ -61,7 +66,7 @@ func NewCommand() *cobra.Command {
 }
 
 func (i *initCommand) run(ctx context.Context, input cli.Input) error {
-	p, err := newPlugin(i.name, i.module, i.stages)
+	p, err := newPlugin(i.kind, i.name, i.module, i.stages)
 	if err != nil {
 		return err
 	}

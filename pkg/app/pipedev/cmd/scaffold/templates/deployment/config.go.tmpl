@@ -1,0 +1,14 @@
+// Package config defines the configuration of the plugin. The fields need json
+// tags, since every config is decoded from JSON.
+package config
+
+// Config is the "config" of the plugin in the piped config.
+type Config struct{}
+
+// DeployTargetConfig is the "config" of a deploy target of the plugin in the
+// piped config.
+type DeployTargetConfig struct{}
+
+// ApplicationConfigSpec is the "{{.Name}}" block under "spec.plugins" in the
+// application config.
+type ApplicationConfigSpec struct{}
