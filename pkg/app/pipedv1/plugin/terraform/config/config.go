@@ -74,6 +74,27 @@ type ApplicationConfigSpec struct {
 	CommandEnvs TerraformCommandEnvs `json:"commandEnvs"`
 }
 
+// UnmarshalJSON also reads the fields from "input", where `pipectl migrate application-config`
+// puts them so that piped v0 can still read the file.
+func (s *ApplicationConfigSpec) UnmarshalJSON(data []byte) error {
+	type alias ApplicationConfigSpec
+
+	var a struct {
+		alias
+		Input *alias `json:"input"`
+	}
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+
+	if a.Input != nil {
+		*s = ApplicationConfigSpec(*a.Input)
+		return nil
+	}
+	*s = ApplicationConfigSpec(a.alias)
+	return nil
+}
+
 // TerraformPlanStageOptions contains all configurable values for a TERRAFORM_PLAN stage.
 type TerraformPlanStageOptions struct {
 	// Exit the pipeline if the result is "No Changes" with success status.
