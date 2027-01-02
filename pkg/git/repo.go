@@ -76,6 +76,8 @@ type repo struct {
 	remote       string
 	clonedBranch string
 	gitEnvs      []string
+	// authArgs are the git arguments needed to authenticate with the remote.
+	authArgs []string
 
 	// worktreeMu protects git worktree operations (add, prune, remove)
 	// from race conditions when multiple goroutines operate on the same repository.
@@ -200,6 +202,7 @@ func (r *repo) CopyToModify(dest string) (Repo, error) {
 		remote:       r.remote,
 		clonedBranch: r.clonedBranch,
 		gitEnvs:      r.gitEnvs,
+		authArgs:     r.authArgs,
 	}
 
 	if r.username != "" || r.email != "" {
@@ -214,7 +217,7 @@ func (r *repo) CopyToModify(dest string) (Repo, error) {
 	}
 
 	// fetch the latest changes which doesn't exist in the local repository
-	if out, err := cloned.runGitCommand(context.Background(), "fetch"); err != nil {
+	if out, err := cloned.runRemoteGitCommand(context.Background(), "fetch"); err != nil {
 		return nil, formatCommandError(err, out)
 	}
 
@@ -306,7 +309,7 @@ func (r *repo) Checkout(ctx context.Context, commitish string) error {
 // CheckoutPullRequest checkouts to the latest commit of a given pull request.
 func (r *repo) CheckoutPullRequest(ctx context.Context, number int, branch string) error {
 	target := fmt.Sprintf("pull/%d/head:%s", number, branch)
-	out, err := r.runGitCommand(ctx, "fetch", r.remote, target)
+	out, err := r.runRemoteGitCommand(ctx, "fetch", r.remote, target)
 	if err != nil {
 		return formatCommandError(err, out)
 	}
@@ -319,7 +322,7 @@ func (r *repo) CheckoutPullRequest(ctx context.Context, number int, branch strin
 func (r *repo) Pull(ctx context.Context, branch string) error {
 	// need to use --force to move the remote-ref to the new commit
 	// when the update is a non-fast-forward one like divergent branches
-	out, err := r.runGitCommand(ctx, "fetch", r.remote, branch, "--force")
+	out, err := r.runRemoteGitCommand(ctx, "fetch", r.remote, branch, "--force")
 	if err != nil {
 		return formatCommandError(err, out)
 	}
@@ -336,7 +339,7 @@ func (r *repo) Pull(ctx context.Context, branch string) error {
 // from a remote branch to current local branch.
 // This always adds a new merge commit into tree.
 func (r *repo) MergeRemoteBranch(ctx context.Context, branch, commit, mergeCommitMessage string) error {
-	out, err := r.runGitCommand(ctx, "fetch", r.remote, branch)
+	out, err := r.runRemoteGitCommand(ctx, "fetch", r.remote, branch)
 	if err != nil {
 		return formatCommandError(err, out)
 	}
@@ -349,7 +352,7 @@ func (r *repo) MergeRemoteBranch(ctx context.Context, branch, commit, mergeCommi
 
 // Push pushes local changes of a given branch to the remote.
 func (r *repo) Push(ctx context.Context, branch string) error {
-	out, err := r.runGitCommand(ctx, "push", r.remote, branch)
+	out, err := r.runRemoteGitCommand(ctx, "push", r.remote, branch)
 	if err == nil {
 		return nil
 	}
@@ -479,6 +482,11 @@ func (r *repo) runGitCommand(ctx context.Context, args ...string) ([]byte, error
 	cmd.Dir = r.dir
 	cmd.Env = append(os.Environ(), r.gitEnvs...)
 	return cmd.CombinedOutput()
+}
+
+// runRemoteGitCommand runs a git command that connects to the remote.
+func (r *repo) runRemoteGitCommand(ctx context.Context, args ...string) ([]byte, error) {
+	return r.runGitCommand(ctx, append(slices.Clone(r.authArgs), args...)...)
 }
 
 func formatCommandError(err error, out []byte) error {

@@ -146,14 +146,6 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 	)
 
 	_, err, _ := c.repoSingleFlights.Do(repoID, func() (any, error) {
-		authArgs := []string{}
-		if c.username != "" && c.password != "" {
-			token := fmt.Sprintf("%s:%s", c.username, c.password)
-			encodedToken := base64.StdEncoding.EncodeToString([]byte(token))
-			header := fmt.Sprintf("Authorization: Basic %s", encodedToken)
-			authArgs = append(authArgs, "-c", fmt.Sprintf("http.extraHeader=%s", header))
-		}
-
 		_, err := os.Stat(repoCachePath)
 		if err != nil && !os.IsNotExist(err) {
 			return nil, err
@@ -166,8 +158,7 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 				return nil, err
 			}
 			out, err := retryCommand(3, time.Second, logger, func() ([]byte, error) {
-				args := []string{"clone", "--mirror", remote, repoCachePath}
-				args = append(authArgs, args...)
+				args := append(c.authArgs(), "clone", "--mirror", remote, repoCachePath)
 				return runGitCommand(ctx, c.gitPath, "", c.envsForRepo(remote), args...)
 			})
 			if err != nil {
@@ -181,8 +172,7 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 			// Cache hit. Do a git fetch to keep updated.
 			c.logger.Info(fmt.Sprintf("fetching %s to update the cache", repoID))
 			out, err := retryCommand(3, time.Second, c.logger, func() ([]byte, error) {
-				args := []string{"fetch"}
-				args = append(authArgs, args...)
+				args := append(c.authArgs(), "fetch")
 				return runGitCommand(ctx, c.gitPath, repoCachePath, c.envsForRepo(remote), args...)
 			})
 			if err != nil {
@@ -236,6 +226,7 @@ func (c *client) Clone(ctx context.Context, repoID, remote, branch, destination 
 	}
 
 	r := NewRepo(destination, c.gitPath, remote, branch, c.envsForRepo(remote))
+	r.authArgs = c.authArgs()
 	if c.username != "" || c.email != "" {
 		if err := r.setUser(ctx, c.username, c.email); err != nil {
 			return nil, fmt.Errorf("failed to set user: %v", err)
@@ -282,6 +273,16 @@ func (c *client) unlockRepo(repoID string) {
 func (c *client) envsForRepo(remote string) []string {
 	envs := c.gitEnvsByRepo[remote]
 	return append(envs, c.gitEnvs...)
+}
+
+// authArgs returns the git arguments to send the configured username and password to the remote.
+// It returns nil when the username or the password is empty.
+func (c *client) authArgs() []string {
+	if c.username == "" || c.password == "" {
+		return nil
+	}
+	token := base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "%s:%s", c.username, c.password))
+	return []string{"-c", fmt.Sprintf("http.extraHeader=Authorization: Basic %s", token)}
 }
 
 func runGitCommand(ctx context.Context, execPath, dir string, envs []string, args ...string) ([]byte, error) {
