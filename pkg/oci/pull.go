@@ -147,6 +147,9 @@ func copyOCIArtifact(ctx context.Context, dst io.Writer, desc ocispec.Descriptor
 		}
 
 		for _, m := range idx.Manifests {
+			if (targetOS != "" || targetArch != "") && m.Platform == nil {
+				continue
+			}
 			if targetOS != "" && targetOS != m.Platform.OS {
 				continue
 			}
