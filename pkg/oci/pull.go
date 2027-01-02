@@ -119,13 +119,32 @@ func parseOCIURL(sourceURL string) (repo string, ref string, _ error) {
 	repo, ref, ok := strings.Cut(u.Path, "@")
 	if ok {
 		// some OCI URLs are like oci://example.com/test:v1@sha256:1234567890
-		repo, tag, _ := strings.Cut(repo, ":")
+		if ref == "" {
+			return "", "", fmt.Errorf("digest is required")
+		}
+		repo, tag, hasTag := strings.Cut(repo, ":")
+		if repo == "/" {
+			return "", "", fmt.Errorf("repository name is required")
+		}
+		if hasTag && tag == "" {
+			return "", "", fmt.Errorf("tag is required")
+		}
 		return u.Host + repo, tag + "@" + ref, nil
 	}
 
 	repo, ref, ok = strings.Cut(u.Path, ":")
 	if ok {
+		if repo == "/" {
+			return "", "", fmt.Errorf("repository name is required")
+		}
+		if ref == "" {
+			return "", "", fmt.Errorf("tag is required")
+		}
 		return u.Host + repo, ref, nil
+	}
+
+	if u.Path == "/" {
+		return "", "", fmt.Errorf("repository name is required")
 	}
 
 	return u.Host + u.Path, "latest", nil

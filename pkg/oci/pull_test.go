@@ -68,3 +68,33 @@ func TestPullFileFromRegistry(t *testing.T) {
 		})
 	}
 }
+
+func TestParseOCIURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		url     string
+		wantErr bool
+	}{
+		{"tag", "oci://example.com/repo:v1", false},
+		{"no tag defaults latest", "oci://example.com/repo", false},
+		{"digest", "oci://example.com/repo@sha256:abc", false},
+		{"tag and digest", "oci://example.com/repo:v1@sha256:abc", false},
+		{"host with port", "oci://localhost:5000/repo:v1", false},
+		{"empty tag", "oci://example.com/repo:", true},
+		{"empty digest", "oci://example.com/repo@", true},
+		{"empty digest with tag", "oci://example.com/repo:v1@", true},
+		{"empty repo with tag", "oci://example.com/:tag", true},
+		{"empty repo no tag", "oci://example.com/", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := parseOCIURL(tc.url)
+			if tc.wantErr && err == nil {
+				t.Fatalf("expected error for %s", tc.url)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("unexpected error for %s: %v", tc.url, err)
+			}
+		})
+	}
+}
