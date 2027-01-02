@@ -116,7 +116,7 @@ A piped has been started
 
 For detailed configuration, please check the [configuration reference for Notifications](configuration-reference/#notifications).
 
-### Sending notifications to external services via webhook
+## Sending notifications to external services via webhook
 
 ``` yaml
 apiVersion: pipecd.dev/v1beta1

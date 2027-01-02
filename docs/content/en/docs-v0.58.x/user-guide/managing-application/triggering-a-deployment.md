@@ -12,7 +12,7 @@ PipeCD applies the proposed changes to running resources in the cluster by trigg
 
 By default, when a new merged pull request touches an application, a new deployment for that application will be triggered to execute the sync process. But users can configure the application to control when a new deployment should be triggered or not. For example, using [`onOutOfSync`](#trigger-configuration) to enable the ability to attempt to resolve `OUT_OF_SYNC` state whenever a configuration drift has been detected. 
 
-### Trigger configuration
+## Trigger configuration
 
 Configuration for the trigger used to determine whether we trigger a new deployment. There are several configurable types:
 - `onCommit`: Controls triggering new deployment when new Git commits touched the application.

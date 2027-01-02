@@ -19,6 +19,6 @@ Basically, there are two types of users/roles that exist in the PipeCD system, w
 
 This section contains the guideline for installing PipeCD's Control Plane and Piped step by step. You can choose what to read based on your roles.
 
-### Community Tools
+## Community Tools
 
 - **[KubeStellar Console — Guided PipeCD Installation](https://console.kubestellar.io/missions/install-pipecd)**: A step-by-step guided installation experience for PipeCD with pre-flight checks, validation, troubleshooting, and rollback support.

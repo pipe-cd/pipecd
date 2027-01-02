@@ -35,7 +35,7 @@ Below is the list of supporting event names and their groups.
 | PIPED_STARTED | PIPED | <p style="text-align: center;"><input type="checkbox" checked  disabled></p> |  |
 | PIPED_STOPPED | PIPED | <p style="text-align: center;"><input type="checkbox" checked disabled></p> |  |
 
-### Sending notifications to Slack
+## Sending notifications to Slack
 
 ``` yaml
 apiVersion: pipecd.dev/v1beta1
@@ -117,7 +117,7 @@ A piped has been started
 
 For detailed configuration, please check the [configuration reference for Notifications](configuration-reference/#notifications) section.
 
-### Sending notifications to external services via webhook
+## Sending notifications to external services via webhook
 
 ``` yaml
 apiVersion: pipecd.dev/v1beta1

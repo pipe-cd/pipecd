@@ -36,19 +36,19 @@ If you've already enabled monitoring system in the previous section, you can acc
 kubectl port-forward -n {NAMESPACE} svc/{PIPECD_RELEASE_NAME}-grafana 3000:80
 ```
 
-#### Control Plane dashboards
+### Control Plane dashboards
 There are three dashboards related to Control Plane:
 - Overview - usage stats of PipeCD
 - Incoming Requests - gRPC and HTTP requests stats to check for any negative impact on users
 - Go - processes stats of PipeCD components
 
-#### Piped dashboards
+### Piped dashboards
 Visualize the metrics of Piped registered in the Control plane.
 - Overview - usage stats of piped agents
 - Process - resource usage of piped agent
 - Go - processes stats of piped agents.
 
-#### Cluster dashboards
+### Cluster dashboards
 Because cluster dashboards tracks cluster-wide metrics, defaults to disable. You can enable it with:
 
 ```

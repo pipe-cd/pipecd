@@ -11,13 +11,13 @@ description: >
 Component Architecture
 </p>
 
-### Piped
+## Piped
 
 A single binary component runs in your cluster, your local network to handle the deployment tasks.
 It can be run inside a Kubernetes cluster by simply starting a Pod or a Deployment.
 This component is designed to be stateless, so it can also be run in a single VM or even your local machine.
 
-### Control Plane
+## Control Plane
 
 A centralized component manages deployment data and provides gRPC API for connecting `piped`s as well as all web-functionalities of PipeCD such as
 authentication, showing deployment list/details, application list/details, delivery insights...

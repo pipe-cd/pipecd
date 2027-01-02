@@ -13,7 +13,7 @@ Currently, Piped supports deploying all types of Lambda deployment packages:
 
 Besides, Piped also supports deploying your Lambda function __directly from the function source code__ which is stored in a remote git repository.
 
-#### Deploy container image as Lambda function
+## Deploy container image as Lambda function
 
 A sample `function.yaml` file for container image as Lambda function used deployment as follows:
 
@@ -55,7 +55,7 @@ The `role` value represents the service role (for your Lambda function to run), 
 
 The `environments` field represents environment variables that can be accessed by your Lambda application at runtime. __In case of no value set for this field, all environment variables for the deploying Lambda application will be revoked__, so make sure you set all currently required environment variables of your running Lambda application on `function.yaml` if you migrate your app to PipeCD deployment.
 
-#### Deploy .zip file archives as Lambda function
+## Deploy .zip file archives as Lambda function
 
 It's recommended to use container image as Lambda function due to its simplicity, but as mentioned above, below is a sample `function.yaml` file for Lambda which uses zip packing source code stored in AWS S3.
 
@@ -82,7 +82,7 @@ spec:
 
 Value for the `runtime` field should be listed in [AWS Lambda runtimes official docs](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html). All other fields setting are remained as in the case of using [container image as Lambda function](#deploy-container-image-as-lambda-function) pattern.
 
-#### Deploy source code directly as Lambda function
+## Deploy source code directly as Lambda function
 
 In case you don’t have a separated CI pipeline that provides artifacts (such as container image, built zip files) as its outputs and want to set up a simple pipeline to deploy the Lambda function directly from your source code, this deployment package is for you.
 

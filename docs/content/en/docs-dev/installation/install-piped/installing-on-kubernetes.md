@@ -8,11 +8,11 @@ description: >
 
 ## Prerequisites
 
-##### Having piped's ID and Key strings
+### Having piped's ID and Key strings
 - Ensure that the `piped` has been registered and you are having its PIPED_ID and PIPED_KEY strings.
 - If you are not having them, this [page](../../../user-guide/managing-controlplane/registering-a-piped/) guides you how to register a new one.
 
-##### Preparing SSH key
+### Preparing SSH key
 - If your Git repositories are private, `piped` requires a private SSH key to access those repositories.
 - Please checkout [this documentation](https://help.github.com/en/github/authenticating-to-github/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent) for how to generate a new SSH key pair. Then add the public key to your repositories. (If you are using GitHub, you can add it to Deploy Keys at the repository's Settings page.)
 
@@ -170,7 +170,7 @@ helm upgrade -i dev-piped oci://ghcr.io/pipe-cd/chart/piped --version={{< blocks
   {{< /tab >}}
   {{< /tabpane >}}
 
-#### In case on OpenShift less than 4.2
+## In case on OpenShift less than 4.2
 
 OpenShift uses an arbitrarily assigned user ID when it starts a container.
 Starting from OpenShift 4.2, it also inserts that user into `/etc/passwd` for using by the application inside the container,

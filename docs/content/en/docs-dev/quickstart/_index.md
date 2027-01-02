@@ -14,13 +14,13 @@ This page walks you through installing both components into your Kubernetes clus
 > - You don't need to install the PipeCD Control Plane on the cluster where your applications are running. See this [blog post](/blog/2021/12/29/pipecd-best-practice-01-operate-your-own-pipecd-cluster/) to understand how PipeCD is operated in real life use cases.
 > - If you want to experiment with PipeCD freely or don't have a Kubernetes cluster, we recommend [this Tutorial](https://github.com/pipe-cd/tutorial).
 
-### Prerequisites
+## Prerequisites
 - A running Kubernetes cluster, such as [minikube](https://minikube.sigs.k8s.io/docs/start/) or [kind](https://kind.sigs.k8s.io/docs/user/quick-start/).
 - [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl/) installed and connected to the cluster.
 
-### 1. Installing PipeCD in quickstart mode
+## 1. Installing PipeCD in quickstart mode
 
-#### 1.1. Installing PipeCD Control Plane
+### 1.1. Installing PipeCD Control Plane
 
 ```bash
 kubectl create namespace pipecd
@@ -49,7 +49,7 @@ After logging in, you will see the main page of the PipeCD console, which looks 
 
 For more about PipeCD Control Plane management, see [Managing Control Plane](../user-guide/managing-controlplane/).
 
-#### 1.2. Installing Piped
+### 1.2. Installing Piped
 
 Next, install a piped agent to the cluster to perform CD tasks.
 
@@ -95,7 +95,7 @@ pipecd-server-5769df7fcb-9hc45    1/1     Running   0          38m
 piped-8477b5d55d-74s5v            1/1     Running   0          97s
 ```
 
-### 2. Deploy a Kubernetes application with PipeCD
+## 2. Deploy a Kubernetes application with PipeCD
 
 Your PipeCD installation (both Control Plane and agent) is now complete. Let's use it to deploy your first Kubernetes application with PipeCD.
 
@@ -117,14 +117,14 @@ The first deployment starts automatically and syncs the application to the state
 
 For more about managing applications' deployment with PipeCD, see [Managing application](../user-guide/managing-application/).
 
-### 3. Cleanup
+## 3. Cleanup
 When you're finished experimenting with PipeCD quickstart mode, you can uninstall it using:
 
 ```bash
 kubectl delete ns pipecd
 ```
 
-### What's next?
+## What's next?
 
 To prepare your PipeCD for a production environment, see the [Installation](../installation/) guide. For guidelines to use PipeCD to deploy your application in daily usage, see the [User guide](../user-guide/) docs.
 
