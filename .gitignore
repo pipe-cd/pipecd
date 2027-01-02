@@ -5,6 +5,9 @@
 *.so
 *.dylib
 
+# Local build output of the scriptrun plugin (go build in its directory)
+pkg/app/pipedv1/plugin/scriptrun/scriptrun
+
 # Test binary, build with `go test -c`
 *.test
 
