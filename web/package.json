@@ -72,7 +72,7 @@
     "@tanstack/react-query-devtools": "4.44.0",
     "@types/dagre": "^0.7.54",
     "@types/yup": "^0.29.14",
-    "clsx": "^1.2.1",
+    "clsx": "^2.1.1",
     "dagre": "^0.8.5",
     "dayjs": "^1.11.23",
     "dotenv": "^18.0.10",
