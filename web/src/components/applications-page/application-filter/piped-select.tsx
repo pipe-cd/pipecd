@@ -2,6 +2,7 @@ import { Select, MenuItem, IconButton } from "@mui/material";
 import ClearIcon from "@mui/icons-material/Clear";
 import { FC } from "react";
 import { useGetPipeds } from "~/queries/pipeds/use-get-pipeds";
+import { sortFunc } from "~/utils/common";
 
 interface Props {
   value: string;
@@ -13,7 +14,7 @@ export const PipedSelect: FC<Props> = ({ value, onChange }) => {
 
   const pipeds = ps
     .filter((piped) => !piped.disabled)
-    .sort((a, b) => sortComp(a.name, b.name));
+    .sort((a, b) => sortFunc(a.name, b.name));
 
   return (
     <Select
@@ -52,8 +53,4 @@ export const PipedSelect: FC<Props> = ({ value, onChange }) => {
       ))}
     </Select>
   );
-};
-
-const sortComp = (a: string, b: string): number => {
-  return a > b ? 1 : -1;
 };
