@@ -701,3 +701,52 @@ func TestLoadApplication(t *testing.T) {
 		})
 	}
 }
+
+func TestGetStage(t *testing.T) {
+	spec := GenericApplicationSpec{
+		Pipeline: &DeploymentPipeline{
+			Stages: []PipelineStage{
+				{
+					Name: model.StageK8sSync,
+				},
+			},
+		},
+	}
+	testcases := []struct {
+		name      string
+		s         GenericApplicationSpec
+		index     int32
+		wantStage PipelineStage
+		wantOK    bool
+	}{
+		{
+			name: "no pipeline configured",
+		},
+		{
+			name:  "negative index",
+			s:     spec,
+			index: -1,
+		},
+		{
+			name:  "index out of range",
+			s:     spec,
+			index: 1,
+		},
+		{
+			name: "valid index",
+			s:    spec,
+			wantStage: PipelineStage{
+				Name: model.StageK8sSync,
+			},
+			wantOK: true,
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotStage, gotOK := tc.s.GetStage(tc.index)
+			assert.Equal(t, tc.wantStage, gotStage)
+			assert.Equal(t, tc.wantOK, gotOK)
+		})
+	}
+}
