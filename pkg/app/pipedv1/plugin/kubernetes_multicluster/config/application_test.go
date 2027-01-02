@@ -216,3 +216,71 @@ func TestKubernetesDeploymentInputKubectlVersionFor(t *testing.T) {
 		})
 	}
 }
+
+func TestK8sCanaryRolloutStageOptionsUnmarshalJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		data        string
+		expected    K8sCanaryRolloutStageOptions
+		expectedErr bool
+	}{
+		{
+			name: "defaults suffix and patch op when omitted",
+			data: `{
+				"patches": [
+					{
+						"target": {"kind": "Deployment", "name": "simple"},
+						"ops": [
+							{"path": "$.spec.template.spec.containers[0].env[0].value", "value": "canary"}
+						]
+					}
+				]
+			}`,
+			expected: K8sCanaryRolloutStageOptions{
+				Suffix: "canary",
+				Patches: []K8sResourcePatch{
+					{
+						Target: K8sResourcePatchTarget{
+							K8sResourceReference: K8sResourceReference{
+								Kind: "Deployment",
+								Name: "simple",
+							},
+						},
+						Ops: []K8sResourcePatchOp{
+							{
+								Op:    K8sResourcePatchOpYAMLReplace,
+								Path:  "$.spec.template.spec.containers[0].env[0].value",
+								Value: "canary",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "preserves explicit suffix",
+			data: `{"suffix": "preview"}`,
+			expected: K8sCanaryRolloutStageOptions{
+				Suffix: "preview",
+			},
+		},
+		{
+			name:        "returns error on invalid JSON",
+			data:        `{invalid}`,
+			expectedErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var opts K8sCanaryRolloutStageOptions
+			err := json.Unmarshal([]byte(tt.data), &opts)
+			if tt.expectedErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, opts)
+		})
+	}
+}
