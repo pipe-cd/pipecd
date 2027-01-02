@@ -114,11 +114,14 @@ func DownloadBinary(ctx context.Context, sourceURL, destDir, destFile string, fo
 		return "", fmt.Errorf("could not create directory %s (%w)", destDir, err)
 	}
 	destPath := filepath.Join(destDir, destFile)
+	sourcePath := destPath + ".source"
 
-	// If the destination is already existing, just return its path.
+	// If the destination was already downloaded from the same URL, just return its path.
 	if !forceRedownload {
-		if _, err := os.Stat(destPath); err == nil {
-			return destPath, nil
+		if source, err := os.ReadFile(sourcePath); err == nil && string(source) == sourceURL {
+			if _, err := os.Stat(destPath); err == nil {
+				return destPath, nil
+			}
 		}
 	}
 
@@ -202,6 +205,10 @@ func DownloadBinary(ctx context.Context, sourceURL, destDir, destFile string, fo
 
 	if err := os.Rename(tmpName, destPath); err != nil {
 		return "", fmt.Errorf("could not move %s to %s (%w)", tmpName, destPath, err)
+	}
+
+	if err := os.WriteFile(sourcePath, []byte(sourceURL), 0644); err != nil {
+		return "", fmt.Errorf("could not write file %s (%w)", sourcePath, err)
 	}
 
 	done = true
