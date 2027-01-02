@@ -18,7 +18,7 @@
   "homepage": "https://github.com/pipe-cd/pipecd#readme",
   "devDependencies": {
     "autoprefixer": "^10.7.1",
-    "postcss": "^8.5.34",
+    "postcss": "^8.5.35",
     "postcss-cli": "^12.0.0"
   }
 }
