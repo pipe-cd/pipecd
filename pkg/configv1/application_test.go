@@ -701,3 +701,33 @@ func TestLoadApplication(t *testing.T) {
 		})
 	}
 }
+
+func TestKubernetesDriftDetectionValidateIgnoreFields(t *testing.T) {
+	testcases := []struct {
+		name    string
+		field   string
+		wantErr bool
+	}{
+		{name: "valid", field: "apps/v1:Deployment:default:my-app#spec.replicas"},
+		{name: "valid cluster scoped", field: "v1:Namespace::my-namespace#metadata.labels"},
+		{name: "malformed key", field: "foo#spec.replicas", wantErr: true},
+		{name: "empty field path", field: "apps/v1:Deployment:default:my-app#", wantErr: true},
+		{name: "empty key", field: "#spec.replicas", wantErr: true},
+		{name: "missing name", field: "apps/v1:Deployment:default#spec.replicas", wantErr: true},
+		{name: "empty apiVersion", field: ":Deployment:default:my-app#spec.replicas", wantErr: true},
+		{name: "whitespace namespace", field: "apps/v1:Deployment: :my-app#spec.replicas", wantErr: true},
+		{name: "whitespace apiVersion", field: " :Deployment:default:my-app#spec.replicas", wantErr: true},
+		{name: "whitespace field path", field: "apps/v1:Deployment:default:my-app#   ", wantErr: true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := DriftDetection{IgnoreFields: []string{tc.field}}
+			err := d.Validate()
+			if tc.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}

@@ -771,7 +771,8 @@ type DriftDetection struct {
 func (dd *DriftDetection) Validate() error {
 	for _, ignoreField := range dd.IgnoreFields {
 		splited := strings.Split(ignoreField, "#")
-		if len(splited) != 2 {
+		keyParts := strings.Split(splited[0], ":")
+		if len(splited) != 2 || strings.TrimSpace(splited[1]) == "" || len(keyParts) != 4 || strings.TrimSpace(keyParts[0]) == "" || strings.TrimSpace(keyParts[1]) == "" || (keyParts[2] != "" && strings.TrimSpace(keyParts[2]) == "") || strings.TrimSpace(keyParts[3]) == "" {
 			return fmt.Errorf("ignoreFields must be in the form of 'apiVersion:kind:namespace:name#fieldPath'")
 		}
 	}
