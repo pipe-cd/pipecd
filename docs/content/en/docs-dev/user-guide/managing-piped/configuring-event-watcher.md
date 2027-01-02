@@ -8,10 +8,10 @@ description: >
 
 To enable [EventWatcher](../../event-watcher/), you have to configure your piped at first.
 
-### Grant write permission
+## Grant write permission
 The [SSH key used by Piped](../configuration-reference/#git) must be a key with write-access because piped needs to commit and push to your git repository when any incoming event matches.
 
-### Specify Git repositories to be observed
+## Specify Git repositories to be observed
 Piped watches events only for the Git repositories specified in the `gitRepos` list.
 You need to add all repositories you want to enable EventWatcher.
 
@@ -26,7 +26,7 @@ spec:
       - repoId: repo-3
 ```
 
-### [optional] Specify EventWatcher files Piped will use
+## [optional] Specify EventWatcher files Piped will use
 >NOTE: This way is valid only for defining events using [.pipe/](../../event-watcher/#use-the-pipe-directory).
 
 If multiple Pipeds handle a single repository, you can prevent conflicts by splitting into the multiple EventWatcher files and setting `includes/excludes` to specify the files that should be monitored by this Piped.
@@ -49,7 +49,7 @@ spec:
 
 The full list of configurable fields are [here](../configuration-reference/#eventwatcher).
 
-### [optional] Settings for git user
+## [optional] Settings for git user
 By default, every git commit uses `piped` as a username and `pipecd.dev@gmail.com` as an email. You can change it with the [git](../configuration-reference/#git) field.
 
 ```yaml

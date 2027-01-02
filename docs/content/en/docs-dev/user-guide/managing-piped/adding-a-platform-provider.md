@@ -16,7 +16,7 @@ A piped can have one or multiple platform provider instances from the same or di
 
 The next sections show the specific configuration for each kind of platform provider.
 
-### Configuring Kubernetes platform provider
+## Configuring Kubernetes platform provider
 
 By default, piped deploys Kubernetes application to the cluster where the piped is running in. An external cluster can be connected by specifying the `masterURL` and `kubeConfigPath` in the [configuration](../configuration-reference/#platformproviderkubernetesconfig).
 
@@ -36,7 +36,7 @@ spec:
 
 See [ConfigurationReference](../configuration-reference/#platformproviderkubernetesconfig) for the full configuration.
 
-### Configuring Terraform platform provider
+## Configuring Terraform platform provider
 
 A terraform platform provider contains a list of shared terraform variables that will be applied while running the deployment of its applications.
 
@@ -55,7 +55,7 @@ spec:
 
 See [ConfigurationReference](../configuration-reference/#platformproviderterraformconfig) for the full configuration.
 
-### Configuring Cloud Run platform provider
+## Configuring Cloud Run platform provider
 
 Adding a Cloud Run provider requires the name of the Google Cloud project and the region name where Cloud Run service is running. A service account file for accessing to Cloud Run is also required if the machine running the piped does not have enough permissions to access.
 
@@ -75,7 +75,7 @@ spec:
 
 See [ConfigurationReference](../configuration-reference/#platformprovidercloudrunconfig) for the full configuration.
 
-### Configuring Lambda platform provider
+## Configuring Lambda platform provider
 
 Adding a Lambda provider requires the region name where Lambda service is running.
 
@@ -104,7 +104,7 @@ Therefore, you don't have to set credentialsFile if you use the environment vari
 
 See [ConfigurationReference](../configuration-reference/#platformproviderlambdaconfig) for the full configuration.
 
-### Configuring ECS platform provider
+## Configuring ECS platform provider
 
 Adding a ECS provider requires the region name where ECS cluster is running.
 

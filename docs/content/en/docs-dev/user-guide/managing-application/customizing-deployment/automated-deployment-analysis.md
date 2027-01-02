@@ -71,7 +71,7 @@ You can change the acceptable number of failures by setting the `failureLimit` f
 
 The other strategies are basically the same, but there are slight differences. Let's take a look at them.
 
-##### PREVIOUS strategy
+#### PREVIOUS strategy
 In the `PREVIOUS` strategy, Piped queries the analysis provider with the time range when the deployment was previously successful, and compares that metrics with the current metrics.
 
 ```yaml
@@ -97,7 +97,7 @@ spec:
 In the `THRESHOLD` strategy, we used `expected` to evaluate the deployment, but here we use `deviation` instead.
 The stage fails on deviation in the specified direction. In the above example, it fails if the current metrics is higher than the previous.
 
-##### CANARY strategy
+#### CANARY strategy
 
 **With baseline**:
 
@@ -154,7 +154,7 @@ Also, you can define the custom args using `baselineArgs` and `canaryArgs`, and 
 If for some reason you cannot provide the Baseline variant, you can also compare Canary and Primary.
 However, we recommend that you compare it with Baseline that is a variant launched at the same time as Canary as much as possible.
 
-##### Comparison algorithm
+#### Comparison algorithm
 The metric comparison algorithm in PipeCD uses a nonparametric statistical test called [Mann-Whitney U test](https://en.wikipedia.org/wiki/Mann%E2%80%93Whitney_U_test) to check for a significant difference between two metrics collection (like Canary and Baseline, or the previous deployment and the current metrics).
 
 ### Example pipelines

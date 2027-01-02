@@ -8,13 +8,13 @@ description: >
 
 ![](/images/settings-project-v0.38.x.png)
 
-### Static Admin
+## Static Admin
 
 When the PipeCD owner [adds a new project](../adding-a-project/), an admin account will be automatically generated for the project. After that, PipeCD owner sends that static admin information including username, password strings to the project admin, who can use that information to log in to PipeCD web with the admin role.
 
 After logging, the project admin should change the provided username and password. Or disable the static admin account after configuring the single sign-on for the project.
 
-### Single Sign-On (SSO)
+## Single Sign-On (SSO)
 
 Single sign-on (SSO) allows users to log in to PipeCD by relying on a trusted third-party service.
 
@@ -27,7 +27,7 @@ The project can be configured to use a shared SSO configuration (shared OAuth ap
 
 > Note: In the future, we want to support such as Google Gmail, Bitbucket...
 
-#### Github
+### Github
 
 Before configuring the SSO, you need an OAuth application of the using service. For example, GitHub SSO requires creating a GitHub OAuth application as described in this page:
 
@@ -37,7 +37,7 @@ The authorization callback URL should be `https://YOUR_PIPECD_ADDRESS/auth/callb
 
 ![](/images/settings-update-sso.png)
 
-#### Generic OIDC
+### Generic OIDC
 
 PipeCD supports any OIDC provider, with tested providers including Keycloak, Auth0, and AWS Cognito. The only supported authentication flow currently is the Authorization Code Grant.
 
@@ -56,7 +56,7 @@ Requirements and Troubleshooting:
 
 Provider Configuration Examples:
 
-##### Keycloak
+#### Keycloak
 
 - **Client authentication**: On
 - **Valid redirect URIs**: `https://YOUR_PIPECD_ADDRESS/auth/callback`
@@ -81,7 +81,7 @@ Provider Configuration Examples:
             - profile
   ```
 
-##### Okta
+#### Okta
 
 - **Allowed Callback URLs**: `https://YOUR_PIPECD_ADDRESS/auth/callback`
 - **Control Plane configuration**:
@@ -104,7 +104,7 @@ Provider Configuration Examples:
             - groups
   ```
 
-##### Auth0
+#### Auth0
 
 - **Allowed Callback URLs**: `https://YOUR_PIPECD_ADDRESS/auth/callback`
 - **Control Plane configuration**:
@@ -139,7 +139,7 @@ Provider Configuration Examples:
   };
   ```
 
-##### AWS Cognito
+#### AWS Cognito
 
 - **Allowed Callback URLs**: `https://YOUR_PIPECD_ADDRESS/auth/callback`
 
@@ -162,7 +162,7 @@ Provider Configuration Examples:
             - profile
   ```
 
-##### Custom Claims Key
+#### Custom Claims Key
 
 In some cases, the OIDC provider may not provide the claims with the default key names like `groups`. You can set the custom claim key name for roles and username in the control plane configuration to map the claims from the OIDC provider. **To be cautious, OIDC providers can not be used if issuer discovery is not supported.**
 
@@ -188,7 +188,7 @@ spec:
 
 (Optional) You can choose to use the avatar URL from the OIDC provider. Using `avatarUrlClaimKey` in the configuration. If not set, the default value will be chosen in the following order: `picture`, `avatar_url`
 
-##### Custom OIDC Configuration
+#### Custom OIDC Configuration
 
 If you want to set your custom endpoint without using the endpoint from the issuer, you can set the `authorization_endpoint`, `token_endpoint`, `userinfo_endpoint` in the control plane configuration.
 
@@ -212,7 +212,7 @@ spec:
         userinfo_endpoint: https://<OIDC_ADDRESS>/userinfo # change to your custom endpoint
 ```
 
-### Role-Based Access Control (RBAC)
+## Role-Based Access Control (RBAC)
 
 Role-based access control (RBAC) allows restricting access on the PipeCD web-based on the roles of user groups within the project. Before using this feature, the SSO must be configured.
 
@@ -222,7 +222,7 @@ PipeCD provides three built-in roles:
 - `Editor`: has all viewer permissions, plus permissions for actions that modify state, such as manually syncing application, canceling deployment...
 - `Admin`: has all editor permissions, plus permissions for updating project configurations.
 
-#### Configuring the PipeCD's roles
+### Configuring the PipeCD's roles
 
 The below table represents PipeCD's resources with actions on those resources.
 
@@ -250,7 +250,7 @@ resources=RESOURCE_NAMES;actions=*
 resources=*;actions=*
 ```
 
-#### Configuring the PipeCD's user groups
+### Configuring the PipeCD's user groups
 
 User Group represents a relation with a specific team (GitHub)/group (Google) and an arbitrary role. All users belong to a team/group will have all permissions of that team/group.
 

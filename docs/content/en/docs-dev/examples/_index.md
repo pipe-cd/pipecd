@@ -13,7 +13,7 @@ The examples can be found at the following repository:
 
 https://github.com/pipe-cd/examples
 
-### Kubernetes Applications
+## Kubernetes Applications
 
 | Name                                                                        | Description |
 |-----------------------------------------------------------------------------|-------------|
@@ -39,7 +39,7 @@ https://github.com/pipe-cd/examples
 | [analysis-with-baseline](https://github.com/pipe-cd/examples/tree/master/v0/kubernetes/analysis-with-baseline) | Deployment pipeline with analysis stage by comparing baseline and canary. |
 | [secret-management](https://github.com/pipe-cd/examples/tree/master/v0/kubernetes/secret-management) | Demonstrate how to manage sensitive data by using [Secret Management](../user-guide/managing-application/secret-management/) feature. |
 
-### Terraform Applications
+## Terraform Applications
 
 | Name                                                                        | Description |
 |-----------------------------------------------------------------------------|-------------|
@@ -50,7 +50,7 @@ https://github.com/pipe-cd/examples
 | [autorollback](https://github.com/pipe-cd/examples/tree/master/v0/terraform/autorollback) |  Automatically rollback the changes when deployment was failed.  |
 | [secret-management](https://github.com/pipe-cd/examples/tree/master/v0/terraform/secret-management) | Demonstrate how to manage sensitive data by using [Secret Management](../user-guide/managing-application/secret-management/) feature. |
 
-### Cloud Run Applications
+## Cloud Run Applications
 
 | Name                                                                        | Description |
 |-----------------------------------------------------------------------------|-------------|
@@ -60,7 +60,7 @@ https://github.com/pipe-cd/examples
 | [secret-management](https://github.com/pipe-cd/examples/tree/master/v0/cloudrun/secret-management) | Demonstrate how to manage sensitive data by using [Secret Management](../user-guide/managing-application/secret-management/) feature. |
 | [wait-approval](https://github.com/pipe-cd/examples/tree/master/v0/cloudrun/wait-approval) | Deployment pipeline that contains a manual approval stage. |
 
-### Lambda Applications
+## Lambda Applications
 
 | Name                                                                        | Description |
 |-----------------------------------------------------------------------------|-------------|
@@ -72,7 +72,7 @@ https://github.com/pipe-cd/examples
 | [remote-git](https://github.com/pipe-cd/examples/tree/master/v0/lambda/remote-git) | Deploy the lambda code sourced from another Git repository. |
 | [zip-packing-s3](https://github.com/pipe-cd/examples/tree/master/v0/lambda/zip-packing-s3) | Deployment pipeline of kind Lambda which uses s3 stored zip file as function code. |
 
-### ECS Applications
+## ECS Applications
 
 | Name                                                                        | Description |
 |-----------------------------------------------------------------------------|-------------|
@@ -86,7 +86,7 @@ https://github.com/pipe-cd/examples
 | [standalone-task](https://github.com/pipe-cd/examples/tree/master/v0/ecs/standalone-task) | Deployment Standalone Task. (`Standalone task is only supported for Quick sync`) |
 
 
-### Deployment chain
+## Deployment chain
 
 | Name                                                                        | Description |
 |-----------------------------------------------------------------------------|-------------|
