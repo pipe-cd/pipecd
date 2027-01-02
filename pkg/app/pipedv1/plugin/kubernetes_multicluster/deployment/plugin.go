@@ -17,6 +17,7 @@ package deployment
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"go.uber.org/zap"
 
@@ -220,12 +221,26 @@ func (p *Plugin) DetermineStrategy(ctx context.Context, pluginCfg *kubeconfig.Ku
 		logger.Error("Failed while loading application config", zap.Error(err))
 		return nil, err
 	}
+
+	// The running manifests have to be loaded with the config of the running commit.
+	// With the target config, a change in the config itself, such as a new chart version
+	// or another manifest file, would not make any difference between both sides.
+	runningCfg, err := input.Request.RunningDeploymentSource.AppConfig()
+	if err != nil {
+		logger.Error("Failed while loading running application config", zap.Error(err))
+		return nil, err
+	}
+
 	pluginCfg.SetHelmChartInsecure(cfg.Spec.Input.HelmChart)
+	pluginCfg.SetHelmChartInsecure(runningCfg.Spec.Input.HelmChart)
 
-	multiTargets := cfg.Spec.Input.MultiTargets
+	var (
+		runningMultiTargets = runningCfg.Spec.Input.MultiTargets
+		multiTargets        = cfg.Spec.Input.MultiTargets
+	)
 
-	if len(multiTargets) == 0 {
-		runnings, err := p.loadManifests(ctx, &input.Request.Deployment, cfg.Spec, &input.Request.RunningDeploymentSource, loader, logger, &kubeconfig.KubernetesMultiTarget{})
+	if len(runningMultiTargets) == 0 && len(multiTargets) == 0 {
+		runnings, err := p.loadManifests(ctx, &input.Request.Deployment, runningCfg.Spec, &input.Request.RunningDeploymentSource, loader, logger, &kubeconfig.KubernetesMultiTarget{})
 		if err != nil {
 			logger.Error("Failed while loading running manifests", zap.Error(err))
 			return nil, err
@@ -241,16 +256,15 @@ func (p *Plugin) DetermineStrategy(ctx context.Context, pluginCfg *kubeconfig.Ku
 
 	// Evaluate strategy for each configured target independently.
 	// If any target requires PipelineSync, the overall deployment must use PipelineSync.
-	for i := range multiTargets {
-		mt := &multiTargets[i]
-		runnings, err := p.loadManifests(ctx, &input.Request.Deployment, cfg.Spec, &input.Request.RunningDeploymentSource, loader, logger, mt)
+	for _, pair := range pairMultiTargets(runningMultiTargets, multiTargets) {
+		runnings, err := p.loadManifests(ctx, &input.Request.Deployment, runningCfg.Spec, &input.Request.RunningDeploymentSource, loader, logger, pair.running)
 		if err != nil {
-			logger.Error("Failed while loading running manifests", zap.String("target", mt.Target.Name), zap.Error(err))
+			logger.Error("Failed while loading running manifests", zap.String("target", pair.name), zap.Error(err))
 			return nil, err
 		}
-		targets, err := p.loadManifests(ctx, &input.Request.Deployment, cfg.Spec, &input.Request.TargetDeploymentSource, loader, logger, mt)
+		targets, err := p.loadManifests(ctx, &input.Request.Deployment, cfg.Spec, &input.Request.TargetDeploymentSource, loader, logger, pair.target)
 		if err != nil {
-			logger.Error("Failed while loading target manifests", zap.String("target", mt.Target.Name), zap.Error(err))
+			logger.Error("Failed while loading target manifests", zap.String("target", pair.name), zap.Error(err))
 			return nil, err
 		}
 		strategy, summary := determineStrategy(runnings, targets, cfg.Spec.Workloads, logger)
@@ -263,6 +277,44 @@ func (p *Plugin) DetermineStrategy(ctx context.Context, pluginCfg *kubeconfig.Ku
 		Strategy: sdk.SyncStrategyQuickSync,
 		Summary:  "Quick sync by applying all manifests",
 	}, nil
+}
+
+// multiTargetPair has the settings of one deploy target in the running and in the target commit.
+// A nil setting means that the commit has no multiTargets, so its top-level input is used.
+type multiTargetPair struct {
+	name    string
+	running *kubeconfig.KubernetesMultiTarget
+	target  *kubeconfig.KubernetesMultiTarget
+}
+
+// pairMultiTargets returns the deploy targets to compare between the running and the target commit.
+// When both commits have multiTargets, a deploy target that only one of them has is left out,
+// because there is nothing to compare it with.
+func pairMultiTargets(runnings, targets []kubeconfig.KubernetesMultiTarget) []multiTargetPair {
+	pairs := make([]multiTargetPair, 0, max(len(runnings), len(targets)))
+
+	if len(targets) == 0 {
+		for i := range runnings {
+			pairs = append(pairs, multiTargetPair{name: runnings[i].Target.Name, running: &runnings[i]})
+		}
+		return pairs
+	}
+
+	for i := range targets {
+		pair := multiTargetPair{name: targets[i].Target.Name, target: &targets[i]}
+		if len(runnings) > 0 {
+			idx := slices.IndexFunc(runnings, func(r kubeconfig.KubernetesMultiTarget) bool {
+				return r.Target.Name == pair.name
+			})
+			if idx < 0 {
+				continue
+			}
+			pair.running = &runnings[idx]
+		}
+		pairs = append(pairs, pair)
+	}
+
+	return pairs
 }
 
 // BuildQuickSyncStages returns the stages for the quick sync strategy.

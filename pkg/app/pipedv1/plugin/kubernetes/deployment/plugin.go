@@ -190,9 +190,19 @@ func (p *Plugin) DetermineStrategy(ctx context.Context, pluginCfg *kubeconfig.Ku
 		return nil, err
 	}
 
-	pluginCfg.SetHelmChartInsecure(cfg.Spec.Input.HelmChart)
+	// The running manifests have to be loaded with the config of the running commit.
+	// With the target config, a change in the config itself, such as a new chart version
+	// or another manifest file, would not make any difference between both sides.
+	runningCfg, err := input.Request.RunningDeploymentSource.AppConfig()
+	if err != nil {
+		logger.Error("Failed while loading running application config", zap.Error(err))
+		return nil, err
+	}
 
-	runnings, err := p.loadManifests(ctx, &input.Request.Deployment, cfg.Spec, &input.Request.RunningDeploymentSource, loader, logger)
+	pluginCfg.SetHelmChartInsecure(cfg.Spec.Input.HelmChart)
+	pluginCfg.SetHelmChartInsecure(runningCfg.Spec.Input.HelmChart)
+
+	runnings, err := p.loadManifests(ctx, &input.Request.Deployment, runningCfg.Spec, &input.Request.RunningDeploymentSource, loader, logger)
 	if err != nil {
 		logger.Error("Failed while loading running manifests", zap.Error(err))
 		return nil, err
