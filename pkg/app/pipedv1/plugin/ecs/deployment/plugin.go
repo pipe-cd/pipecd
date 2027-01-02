@@ -154,11 +154,9 @@ func (p *ECSPlugin) DetermineStrategy(
 		return nil, err
 	}
 
-	taskDefFile := targetAppCfg.Spec.Input.TaskDefinitionFile
-
 	targetTaskDef, err := provider.LoadTaskDefinition(
 		input.Request.TargetDeploymentSource.ApplicationDirectory,
-		taskDefFile,
+		targetAppCfg.Spec.Input.TaskDefinitionFile,
 	)
 	if err != nil {
 		input.Logger.Error("failed to load target task definition", zap.Error(err))
@@ -172,9 +170,18 @@ func (p *ECSPlugin) DetermineStrategy(
 		}, nil
 	}
 
+	runningAppCfg, err := input.Request.RunningDeploymentSource.AppConfig()
+	if err != nil {
+		input.Logger.Warn("failed to load running application config, falling back to pipeline sync", zap.Error(err))
+		return &sdk.DetermineStrategyResponse{
+			Strategy: sdk.SyncStrategyPipelineSync,
+			Summary:  "Sync with the specified pipeline (unable to load running application config)",
+		}, nil
+	}
+
 	runningTaskDef, err := provider.LoadTaskDefinition(
 		input.Request.RunningDeploymentSource.ApplicationDirectory,
-		taskDefFile,
+		runningAppCfg.Spec.Input.TaskDefinitionFile,
 	)
 	if err != nil {
 		input.Logger.Warn("failed to load running task definition, falling back to pipeline sync", zap.Error(err))
