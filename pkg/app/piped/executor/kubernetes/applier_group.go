@@ -99,7 +99,6 @@ func makeKeyFromProviderLabels(labels map[string]string) string {
 	return strings.Join(labelList, ",")
 }
 
-// TODO: Add test for this applierGroup function.
 func (d applierGroup) Get(rk provider.ResourceKey) (provider.Applier, error) {
 	resourceMatch := func(matcher *config.KubernetesResourceRouteMatcher) bool {
 		// Match any resource when the matcher was not specified.
