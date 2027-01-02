@@ -25,11 +25,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Generate code
-      # NOTE: Keep this container image as same as defined in Makefile
-      uses: docker://ghcr.io/pipe-cd/codegen@sha256:8b17498a7cfb58fbaf403ec7cab01a740238aaee43d030e65a40abb710f9e68a # v0.56.0-30-g0d71fd0
-      with:
-        entrypoint: ./tool/codegen/codegen.sh
-        args: /github/workspace
+      run: make gen/code
     - name: Show Git status
       shell: bash
       run: git status

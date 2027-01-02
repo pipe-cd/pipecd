@@ -214,7 +214,7 @@ lint: lint/go lint/web lint/helm lint/docs ## Run all linters (Go, web, helm, do
 
 .PHONY: lint/go
 lint/go: FIX ?= false
-lint/go: VERSION ?= sha256:67dfc9eeeb0eb13fc1a36329c2c378197dc561f1edf1a7792e3f771606bb0e15 # golangci/golangci-lint:v2.11.4
+lint/go: VERSION ?= sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 # golangci/golangci-lint:v2.16.0
 lint/go: FLAGS ?= --rm -e GOCACHE=/repo/.cache/go-build -e GOLANGCI_LINT_CACHE=/repo/.cache/golangci-lint -v ${PWD}:/repo
 lint/go: MODULES ?= $(shell find . -name go.mod | while read -r dir; do dirname "$$dir"; done | paste -sd, -) # comma separated list of modules. eg: MODULES=.,pkg/plugin/sdk
 lint/go:
@@ -269,10 +269,10 @@ update/copyright:
 # Generate commands
 
 .PHONY: gen/code
-# NOTE: Keep this container image as same as defined in .github/workflows/gen.yml
-gen/code: CODEGEN_IMAGE ?= ghcr.io/pipe-cd/codegen@sha256:8b17498a7cfb58fbaf403ec7cab01a740238aaee43d030e65a40abb710f9e68a # v0.56.0-30-g0d71fd0
+gen/code: CODEGEN_IMAGE ?= pipecd-codegen
 gen/code:
-	docker run --rm -v ${PWD}:/repo -it --entrypoint ./tool/codegen/codegen.sh $(CODEGEN_IMAGE) /repo
+	docker build -t $(CODEGEN_IMAGE) tool/codegen
+	docker run --rm -v ${PWD}:/repo --entrypoint ./tool/codegen/codegen.sh $(CODEGEN_IMAGE) /repo
 
 .PHONY: gen/test-tls
 gen/test-tls:
