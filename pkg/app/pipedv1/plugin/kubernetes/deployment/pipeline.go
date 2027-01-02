@@ -147,6 +147,10 @@ func initialMetadata(s sdk.StageConfig, logger *zap.Logger) (map[string]string, 
 			logger.Error("failed to unmarshal stage config", zap.Error(err))
 			return nil, err
 		}
+		if err := stageCfg.Validate(); err != nil {
+			logger.Error("invalid stage config", zap.Error(err))
+			return nil, err
+		}
 		return map[string]string{
 			sdk.MetadataKeyStageDisplay: stageCfg.DisplayString(),
 		}, nil

@@ -63,6 +63,10 @@ func (p *Plugin) executeK8sTrafficRoutingStagePodSelector(ctx context.Context, i
 		lp.Errorf("Failed while unmarshalling stage config (%v)", err)
 		return sdk.StageStatusFailure
 	}
+	if err := stageCfg.Validate(); err != nil {
+		lp.Errorf("Invalid stage config (%v)", err)
+		return sdk.StageStatusFailure
+	}
 
 	// 2. Get traffic percentages
 	primaryPercent, canaryPercent, baselinePercent := stageCfg.Percentages()
@@ -172,6 +176,10 @@ func (p *Plugin) executeK8sTrafficRoutingStageIstio(ctx context.Context, input *
 	}
 	if err := json.Unmarshal(input.Request.StageConfig, &stageCfg); err != nil {
 		lp.Errorf("Failed while unmarshalling stage config (%v)", err)
+		return sdk.StageStatusFailure
+	}
+	if err := stageCfg.Validate(); err != nil {
+		lp.Errorf("Invalid stage config (%v)", err)
 		return sdk.StageStatusFailure
 	}
 

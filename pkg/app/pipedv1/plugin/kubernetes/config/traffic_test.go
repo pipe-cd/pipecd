@@ -15,6 +15,7 @@
 package config
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -242,6 +243,74 @@ func TestK8sTrafficRoutingStageOptions_DisplayString(t *testing.T) {
 
 			got := tt.opts.DisplayString()
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestK8sTrafficRoutingStageOptions_Validate(t *testing.T) {
+	t.Parallel()
+
+	pct := func(n int) unit.Percentage { return unit.Percentage{Number: n} }
+	tests := []struct {
+		name    string
+		opts    K8sTrafficRoutingStageOptions
+		wantErr bool
+	}{
+		{name: "all primary", opts: K8sTrafficRoutingStageOptions{All: "primary"}},
+		{name: "all baseline ignores percentages", opts: K8sTrafficRoutingStageOptions{All: "baseline", Primary: pct(80)}},
+		{name: "unknown all", opts: K8sTrafficRoutingStageOptions{All: "stable"}, wantErr: true},
+		{name: "primary and canary sum to 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(80), Canary: pct(20)}},
+		{name: "three variants sum to 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(50), Canary: pct(25), Baseline: pct(25)}},
+		{name: "sum above 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(80), Canary: pct(80)}, wantErr: true},
+		{name: "sum below 100", opts: K8sTrafficRoutingStageOptions{Primary: pct(50), Canary: pct(20)}, wantErr: true},
+		{name: "canary only, primary gets the rest", opts: K8sTrafficRoutingStageOptions{Canary: pct(30)}},
+		{name: "canary and baseline above 100", opts: K8sTrafficRoutingStageOptions{Canary: pct(60), Baseline: pct(50)}, wantErr: true},
+		{name: "canary above 100", opts: K8sTrafficRoutingStageOptions{Canary: pct(150)}, wantErr: true},
+		{name: "negative percentage", opts: K8sTrafficRoutingStageOptions{Primary: pct(120), Canary: pct(-20)}, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.opts.Validate()
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestK8sTrafficRoutingStageOptions_ValidateDecoded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		config  string
+		wantErr bool
+	}{
+		{name: "primary omitted", config: `{"canary": "30%"}`},
+		{name: "explicit primary 0 as number", config: `{"primary": 0, "canary": 30}`, wantErr: true},
+		{name: "explicit primary 0 as percentage", config: `{"primary": "0%", "canary": "30%"}`, wantErr: true},
+		{name: "explicit primary 0 with canary 100", config: `{"primary": "0%", "canary": "100%"}`},
+		{name: "primary and canary sum to 100", config: `{"primary": "70%", "canary": "30%"}`},
+		{name: "all primary", config: `{"all": "primary"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var opts K8sTrafficRoutingStageOptions
+			if err := json.Unmarshal([]byte(tt.config), &opts); err != nil {
+				t.Fatal(err)
+			}
+			err := opts.Validate()
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
 		})
 	}
 }
