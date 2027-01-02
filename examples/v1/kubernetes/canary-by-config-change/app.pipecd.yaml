@@ -1,0 +1,34 @@
+# Deploy progressively with a canary strategy when the ConfigMap changes.
+apiVersion: pipecd.dev/v1beta1
+kind: Application
+spec:
+  name: canary-by-config-change
+  labels:
+    env: example
+    team: product
+  planner:
+    # Revert all changes if the deployment fails. This is the default.
+    autoRollback: true
+  pipeline:
+    stages:
+      # Roll out the CANARY variant with 10% of the PRIMARY replicas.
+      - name: K8S_CANARY_ROLLOUT
+        with:
+          replicas: 10%
+      - name: WAIT
+        with:
+          duration: 1m
+      # Update the PRIMARY variant to the new version.
+      - name: K8S_PRIMARY_ROLLOUT
+      # Remove the CANARY variant workloads.
+      - name: K8S_CANARY_CLEAN
+  plugins:
+    kubernetes:
+      input:
+        manifests:
+          - configmap.yaml
+          - deployment.yaml
+          - service.yaml
+  description: |
+    This app demonstrates a canary deployment triggered by a ConfigMap change: PipeCD rolls out a canary, waits, promotes to primary, then cleans up.
+    References: [adding a new app](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/adding-an-application/), [app configuration](https://pipecd.dev/docs-v1.0.x/user-guide/managing-application/configuration-reference/)
