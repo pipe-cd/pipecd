@@ -118,6 +118,21 @@ func (s *PipedSpec) Validate() error {
 	if err := s.PlanPreview.Validate(); err != nil {
 		return err
 	}
+	names := make(map[string]struct{}, len(s.Plugins))
+	ports := make(map[int]struct{}, len(s.Plugins))
+	for _, p := range s.Plugins {
+		if err := p.Validate(); err != nil {
+			return fmt.Errorf("invalid plugin %q: %w", p.Name, err)
+		}
+		if _, ok := names[p.Name]; ok {
+			return fmt.Errorf("duplicated plugin name %q", p.Name)
+		}
+		if _, ok := ports[p.Port]; ok {
+			return fmt.Errorf("duplicated plugin port %d", p.Port)
+		}
+		names[p.Name] = struct{}{}
+		ports[p.Port] = struct{}{}
+	}
 	for _, n := range s.Notifications.Receivers {
 		if n.Slack != nil {
 			if err := n.Slack.Validate(); err != nil {
@@ -713,6 +728,9 @@ func (p *PipedPlugin) Validate() error {
 	}
 	if u.Scheme != "file" && u.Scheme != "https" && u.Scheme != "oci" {
 		return errors.New("only file, https and oci schemes are supported")
+	}
+	if p.Port <= 0 {
+		return errors.New("port must be greater than 0")
 	}
 	return nil
 }

@@ -443,6 +443,69 @@ func TestPipedEventWatcherValidate(t *testing.T) {
 	}
 }
 
+func TestPipedSpecValidatePlugins(t *testing.T) {
+	testcases := []struct {
+		name    string
+		plugins []PipedPlugin
+		wantErr string
+	}{
+		{
+			name: "valid plugins",
+			plugins: []PipedPlugin{
+				{Name: "kubernetes", URL: "https://example.com/kubernetes", Port: 7001},
+				{Name: "wait", URL: "file:///plugins/wait", Port: 7002},
+			},
+		},
+		{
+			name: "http url",
+			plugins: []PipedPlugin{
+				{Name: "wait", URL: "http://example.com/wait", Port: 7002},
+			},
+			wantErr: `invalid plugin "wait": only file, https and oci schemes are supported`,
+		},
+		{
+			name: "missing port",
+			plugins: []PipedPlugin{
+				{Name: "wait", URL: "https://example.com/wait"},
+			},
+			wantErr: `invalid plugin "wait": port must be greater than 0`,
+		},
+		{
+			name: "duplicated name",
+			plugins: []PipedPlugin{
+				{Name: "kubernetes", URL: "https://example.com/kubernetes", Port: 7001},
+				{Name: "kubernetes", URL: "https://example.com/kubernetes", Port: 7002},
+			},
+			wantErr: `duplicated plugin name "kubernetes"`,
+		},
+		{
+			name: "duplicated port",
+			plugins: []PipedPlugin{
+				{Name: "kubernetes", URL: "https://example.com/kubernetes", Port: 7001},
+				{Name: "wait", URL: "https://example.com/wait", Port: 7001},
+			},
+			wantErr: "duplicated plugin port 7001",
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &PipedSpec{
+				ProjectID:    "project",
+				PipedID:      "piped",
+				PipedKeyData: "key",
+				APIAddress:   "localhost:443",
+				Plugins:      tc.plugins,
+			}
+			err := s.Validate()
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, tc.wantErr)
+		})
+	}
+}
+
 func TestPipedSlackNotificationValidate(t *testing.T) {
 	testcases := []struct {
 		name                 string

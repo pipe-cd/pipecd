@@ -86,7 +86,7 @@ Defines the external plugin binaries that this Piped agent should load to handle
 | --- | --- | --- | --- |
 | `name` | string | The name of the plugin (e.g., `k8s_plugin`). | Yes |
 | `url` | string | Source to download the plugin binary (schemes: `file`, `https`, `oci`). | Yes |
-| `port` | int | The port which the plugin listens to. | No |
+| `port` | int | The port which the plugin listens to. Each plugin needs its own port. | Yes |
 | `config` | object | Configuration for the plugin. | No |
 | `deployTargets` | [][PipedDeployTarget](#pipeddeploytarget) | The destination environments/clusters where the Piped is allowed to deploy applications. | No |
 
