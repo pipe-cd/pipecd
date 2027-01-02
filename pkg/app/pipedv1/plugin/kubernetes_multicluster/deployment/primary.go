@@ -173,7 +173,7 @@ func (p *Plugin) primaryRollout(
 
 	// The VirtualService was not applied above but it is still defined in Git, so keep it.
 	definedManifests := slices.Concat(primaryManifests, trafficRoutingManifests)
-	removeKeys := provider.FindRemoveResources(definedManifests, namespacedLiveResources, clusterScopedLiveResources)
+	removeKeys := provider.FindRemoveResources(definedManifests, namespacedLiveResources, clusterScopedLiveResources, provider.ResolveDefaultNamespace(deployTargetConfig.KubeConfigPath))
 	if len(removeKeys) == 0 {
 		lp.Info("There are no live resources should be removed")
 		return sdk.StageStatusSuccess
