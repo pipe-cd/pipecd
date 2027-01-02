@@ -126,7 +126,7 @@ func TestCompareKey(t *testing.T) {
 		{
 			name:          "Invalid Key",
 			input:         "wrong-key",
-			expectedError: fmt.Errorf("wrong api key wrong-key: %w", bcrypt.ErrMismatchedHashAndPassword),
+			expectedError: fmt.Errorf("wrong api key: %w", bcrypt.ErrMismatchedHashAndPassword),
 		},
 		{
 			name:          "Empty Key",
