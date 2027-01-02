@@ -16,6 +16,7 @@ package commandstore
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -397,4 +398,51 @@ func TestHandledCommandIsNotReturnedAgain(t *testing.T) {
 	store.cleanHandledCommands(time.Now().Add(staleCommandPeriod + time.Minute))
 	require.NoError(t, store.sync(ctx))
 	assert.Empty(t, store.ListApplicationCommands(), "the sync command must not be handled a second time")
+}
+
+// The scheduler lists stage commands while other stages report theirs as handled.
+// Run with -race to detect unsynchronized access to the stage command map.
+func TestStageCommandsConcurrentListAndReport(t *testing.T) {
+	t.Parallel()
+
+	const (
+		deploymentID = "deployment-1"
+		stages       = 1000
+	)
+
+	commands := make(stageCommandsMap)
+	for i := range stages {
+		commands.append(&model.Command{
+			Id:           fmt.Sprintf("command-%d", i),
+			DeploymentId: deploymentID,
+			StageId:      fmt.Sprintf("stage-%d", i),
+			Type:         model.Command_APPROVE_STAGE,
+		})
+	}
+	s := &store{
+		apiClient:       &mockAPIClient{},
+		stageCommands:   commands,
+		handledCommands: make(map[string]time.Time),
+		logger:          zap.NewNop(),
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range stages {
+			err := s.ReportStageCommandsHandled(context.Background(), deploymentID, fmt.Sprintf("stage-%d", i))
+			assert.NoError(t, err)
+		}
+	}()
+
+	for reporting := true; reporting; {
+		select {
+		case <-done:
+			reporting = false
+		default:
+			s.ListStageCommands(deploymentID, "stage-0")
+		}
+	}
+
+	assert.Empty(t, s.stageCommands[deploymentID])
 }
