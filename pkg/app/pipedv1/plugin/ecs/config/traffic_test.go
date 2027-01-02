@@ -14,7 +14,12 @@
 
 package config
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/pipe-cd/piped-plugin-sdk-go/unit"
+)
 
 func TestPercentages(t *testing.T) {
 	tests := []struct {
@@ -31,55 +36,55 @@ func TestPercentages(t *testing.T) {
 		},
 		{
 			name:        "primary set to 80",
-			opts:        ECSTrafficRoutingStageOptions{Primary: 80},
+			opts:        ECSTrafficRoutingStageOptions{Primary: unit.Percentage{Number: 80}},
 			wantPrimary: 80,
 			wantCanary:  20,
 		},
 		{
 			name:        "canary set to 30",
-			opts:        ECSTrafficRoutingStageOptions{Canary: 30},
+			opts:        ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 30}},
 			wantPrimary: 70,
 			wantCanary:  30,
 		},
 		{
 			name:        "primary set to 100",
-			opts:        ECSTrafficRoutingStageOptions{Primary: 100},
+			opts:        ECSTrafficRoutingStageOptions{Primary: unit.Percentage{Number: 100}},
 			wantPrimary: 100,
 			wantCanary:  0,
 		},
 		{
 			name:        "canary set to 100",
-			opts:        ECSTrafficRoutingStageOptions{Canary: 100},
+			opts:        ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 100}},
 			wantPrimary: 0,
 			wantCanary:  100,
 		},
 		{
 			name:        "primary takes precedence when both set",
-			opts:        ECSTrafficRoutingStageOptions{Primary: 60, Canary: 30},
+			opts:        ECSTrafficRoutingStageOptions{Primary: unit.Percentage{Number: 60}, Canary: unit.Percentage{Number: 30}},
 			wantPrimary: 60,
 			wantCanary:  40,
 		},
 		{
 			name:        "primary out of range (0) falls through to canary",
-			opts:        ECSTrafficRoutingStageOptions{Primary: 0, Canary: 40},
+			opts:        ECSTrafficRoutingStageOptions{Primary: unit.Percentage{Number: 0}, Canary: unit.Percentage{Number: 40}},
 			wantPrimary: 60,
 			wantCanary:  40,
 		},
 		{
 			name:        "primary out of range (>100) falls through to canary",
-			opts:        ECSTrafficRoutingStageOptions{Primary: 101, Canary: 40},
+			opts:        ECSTrafficRoutingStageOptions{Primary: unit.Percentage{Number: 101}, Canary: unit.Percentage{Number: 40}},
 			wantPrimary: 60,
 			wantCanary:  40,
 		},
 		{
 			name:        "canary out of range (0) returns default",
-			opts:        ECSTrafficRoutingStageOptions{Canary: 0},
+			opts:        ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 0}},
 			wantPrimary: 100,
 			wantCanary:  0,
 		},
 		{
 			name:        "canary out of range (>100) returns default",
-			opts:        ECSTrafficRoutingStageOptions{Canary: 101},
+			opts:        ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 101}},
 			wantPrimary: 100,
 			wantCanary:  0,
 		},
@@ -88,6 +93,31 @@ func TestPercentages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotPrimary, gotCanary := tt.opts.Percentages()
+			if gotPrimary != tt.wantPrimary || gotCanary != tt.wantCanary {
+				t.Errorf("Percentages() = (%d, %d), want (%d, %d)", gotPrimary, gotCanary, tt.wantPrimary, tt.wantCanary)
+			}
+		})
+	}
+}
+
+func TestECSTrafficRoutingStageOptions_Unmarshal(t *testing.T) {
+	tests := []struct {
+		config      string
+		wantPrimary int
+		wantCanary  int
+	}{
+		{config: `{"canary": 20}`, wantPrimary: 80, wantCanary: 20},
+		{config: `{"canary": "20%"}`, wantPrimary: 80, wantCanary: 20},
+		{config: `{"primary": "80"}`, wantPrimary: 80, wantCanary: 20},
+		{config: `{"primary": "100%"}`, wantPrimary: 100, wantCanary: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.config, func(t *testing.T) {
+			var opts ECSTrafficRoutingStageOptions
+			if err := json.Unmarshal([]byte(tt.config), &opts); err != nil {
+				t.Fatalf("failed to unmarshal %s: %v", tt.config, err)
+			}
+			gotPrimary, gotCanary := opts.Percentages()
 			if gotPrimary != tt.wantPrimary || gotCanary != tt.wantCanary {
 				t.Errorf("Percentages() = (%d, %d), want (%d, %d)", gotPrimary, gotCanary, tt.wantPrimary, tt.wantCanary)
 			}

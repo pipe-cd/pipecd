@@ -21,6 +21,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecs/types"
+	"github.com/pipe-cd/piped-plugin-sdk-go/unit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -77,7 +78,7 @@ func TestRouting(t *testing.T) {
 	}{
 		{
 			name:     "success: listener ARNs not cached, fetched from AWS",
-			options:  config.ECSTrafficRoutingStageOptions{Canary: 20},
+			options:  config.ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 20}},
 			metadata: happyMetadataStore(),
 			client: func() *mockECSClient {
 				m := &mockECSClient{}
@@ -97,7 +98,7 @@ func TestRouting(t *testing.T) {
 		},
 		{
 			name:    "success: listener ARNs cached in metadata, skip GetListenerArns",
-			options: config.ECSTrafficRoutingStageOptions{Canary: 20},
+			options: config.ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 20}},
 			metadata: func() *mockMetadataStore {
 				m := happyMetadataStore()
 				m.GetFunc = func(_ context.Context, key string) (string, bool, error) {
@@ -123,7 +124,7 @@ func TestRouting(t *testing.T) {
 		},
 		{
 			name:     "success: primary=100 routes all traffic to primary",
-			options:  config.ECSTrafficRoutingStageOptions{Primary: 100},
+			options:  config.ECSTrafficRoutingStageOptions{Primary: unit.Percentage{Number: 100}},
 			metadata: happyMetadataStore(),
 			client: func() *mockECSClient {
 				m := &mockECSClient{}
@@ -157,7 +158,7 @@ func TestRouting(t *testing.T) {
 		},
 		{
 			name:    "fail: PutDeploymentPluginMetadataMulti error",
-			options: config.ECSTrafficRoutingStageOptions{Canary: 20},
+			options: config.ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 20}},
 			metadata: func() *mockMetadataStore {
 				m := happyMetadataStore()
 				m.PutMultiFunc = func(_ context.Context, _ map[string]string) error {
@@ -171,7 +172,7 @@ func TestRouting(t *testing.T) {
 		},
 		{
 			name:    "fail: GetDeploymentPluginMetadata error",
-			options: config.ECSTrafficRoutingStageOptions{Canary: 20},
+			options: config.ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 20}},
 			metadata: func() *mockMetadataStore {
 				m := happyMetadataStore()
 				m.GetFunc = func(_ context.Context, _ string) (string, bool, error) {
@@ -185,7 +186,7 @@ func TestRouting(t *testing.T) {
 		},
 		{
 			name:     "fail: GetListenerArns error when not cached",
-			options:  config.ECSTrafficRoutingStageOptions{Canary: 20},
+			options:  config.ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 20}},
 			metadata: happyMetadataStore(),
 			client: func() *mockECSClient {
 				m := &mockECSClient{}
@@ -199,7 +200,7 @@ func TestRouting(t *testing.T) {
 		},
 		{
 			name:    "fail: PutDeploymentPluginMetadata error when saving listeners",
-			options: config.ECSTrafficRoutingStageOptions{Canary: 20},
+			options: config.ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 20}},
 			metadata: func() *mockMetadataStore {
 				m := happyMetadataStore()
 				m.PutFunc = func(_ context.Context, key, _ string) error {
@@ -222,7 +223,7 @@ func TestRouting(t *testing.T) {
 		},
 		{
 			name:     "fail: ModifyListeners error",
-			options:  config.ECSTrafficRoutingStageOptions{Canary: 20},
+			options:  config.ECSTrafficRoutingStageOptions{Canary: unit.Percentage{Number: 20}},
 			metadata: happyMetadataStore(),
 			client: func() *mockECSClient {
 				m := &mockECSClient{}
