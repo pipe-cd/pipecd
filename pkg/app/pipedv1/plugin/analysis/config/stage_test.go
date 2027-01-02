@@ -20,6 +20,11 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestAnalysisStageOptionsValidateRejectsNegative(t *testing.T) {
+	assert.Error(t, (&AnalysisStageOptions{Duration: -1}).Validate())
+	assert.Error(t, (&AnalysisStageOptions{Duration: 1, RestartThreshold: -1}).Validate())
+}
+
 func TestValidateAnalysisTemplateRef(t *testing.T) {
 	testcases := []struct {
 		name    string
