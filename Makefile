@@ -158,6 +158,8 @@ run/controlplane: BUILD_DATE ?= $(shell date -u '+%Y%m%d-%H%M%S')
 run/controlplane: BUILD_LDFLAGS_PREFIX := -X github.com/pipe-cd/pipecd/pkg/version
 run/controlplane: BUILD_OPTS ?= -ldflags "$(BUILD_LDFLAGS_PREFIX).version=$(BUILD_VERSION) $(BUILD_LDFLAGS_PREFIX).gitCommit=$(BUILD_COMMIT) $(BUILD_LDFLAGS_PREFIX).buildDate=$(BUILD_DATE) -w"
 run/controlplane: CONTROL_PLANE_VALUES ?= ./quickstart/controlplane-values.yaml
+run/controlplane: CONTROL_PLANE_IMAGE_REPO ?= localhost:5001/controlplane
+run/controlplane: CLUSTER_TYPE ?= auto
 run/controlplane:
 	@echo "Building go binary of Control Plane..."
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(BUILD_ENV) go build $(BUILD_OPTS) -o ./.artifacts/controlplane ./cmd/controlplane
@@ -165,16 +167,16 @@ run/controlplane:
 	@echo "Building web static files..."
 	yarn --cwd web build
 
-	@echo "Building docker image and pushing it to local registry..."
-	docker build -f cmd/controlplane/Dockerfile -t localhost:5001/controlplane:$(BUILD_VERSION) .
-	docker push localhost:5001/controlplane:$(BUILD_VERSION)
+	@echo "Building docker image and loading it into local cluster..."
+	docker build -f cmd/controlplane/Dockerfile -t $(CONTROL_PLANE_IMAGE_REPO):$(BUILD_VERSION) .
+	CLUSTER_TYPE=$(CLUSTER_TYPE) ./hack/load-local-image.sh $(CONTROL_PLANE_IMAGE_REPO):$(BUILD_VERSION)
 
-	@echo "Installing Control Plane in kind..."
+	@echo "Installing Control Plane..."
 	mkdir -p .artifacts
 	helm package manifests/controlplane --version $(BUILD_VERSION) --app-version $(BUILD_VERSION) --dependency-update --destination .artifacts
 	helm -n pipecd upgrade --install controlplane .artifacts/controlplane-$(BUILD_VERSION).tgz --create-namespace \
-		--set server.image.repository=localhost:5001/controlplane \
-		--set ops.image.repository=localhost:5001/controlplane \
+		--set server.image.repository=$(CONTROL_PLANE_IMAGE_REPO) \
+		--set ops.image.repository=$(CONTROL_PLANE_IMAGE_REPO) \
 		--values $(CONTROL_PLANE_VALUES)
 
 .PHONY: stop/controlplane
